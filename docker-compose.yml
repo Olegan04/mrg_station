@@ -1,0 +1,23 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      # данные (зеркало файлов + sqlite) переживают пересборку контейнера
+      - appdata:/var/www/html/data
+      - varlogs:/var/www/html/var
+    restart: unless-stopped
+
+  # синхронизация с mgr.imces.ru каждые 10 минут
+  sync:
+    build: .
+    command: ["sh", "-c", "php -d memory_limit=1024M bin/sync.php && while true; do sleep 600; php -d memory_limit=1024M bin/sync.php; done"]
+    volumes:
+      - appdata:/var/www/html/data
+      - varlogs:/var/www/html/var
+    restart: unless-stopped
+
+volumes:
+  appdata:
+  varlogs:
