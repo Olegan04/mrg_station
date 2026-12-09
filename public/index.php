@@ -1,0 +1,43 @@
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/../src/autoload.php';
+
+use App\Controller\ExportController;
+use App\Controller\StationController;
+use App\Repository\ConnectionFactory;
+use App\Repository\StationRepository;
+
+$config = require __DIR__ . '/../config/config.php';
+$stationsCfg = require __DIR__ . '/../config/stations.php';
+
+$pdo = ConnectionFactory::create($config['db_path']);
+ConnectionFactory::migrate($pdo);
+
+$stations = new StationRepository($pdo);
+
+// --- простой роутинг ---
+$method = $_SERVER['REQUEST_METHOD'];
+$path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+$base = rtrim(dirname($_SERVER['SCRIPT_NAME']), '/');
+$route = substr($path, strlen($base)) ?: '/';
+
+try {
+    if ($route === '/' || $route === '') {
+        (new StationController($stations, $stationsCfg))->home();
+    } elseif (preg_match('#^/region/([a-z0-9\-]+)$#i', $route, $m)) {
+        (new StationController($stations, $stationsCfg))->region(strtolower($m[1]));
+    } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})$#i', $route, $m)) {
+        (new StationController($stations, $stationsCfg))->station(strtoupper($m[1]));
+    } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})/export$#i', $route, $m)) {
+        (new ExportController($stations))->export(strtoupper($m[1]));
+    } else {
+        http_response_code(404);
+        echo '404';
+    }
+} catch (\Throwable $e) {
+    http_response_code(500);
+    error_log($e->getMessage());
+    echo 'Внутренняя ошибка: ' . htmlspecialchars($e->getMessage());
+}
