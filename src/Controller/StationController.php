@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Repository\StationRepository;
+use App\Service\CsvExporter;
 use App\Service\GapDetector;
 use App\Service\Parser\RuTranslator;
 
@@ -112,13 +113,20 @@ class StationController
         }
 
         $files = $this->stations->filesOf((int)$station['id']);
-        $gaps = (new GapDetector(10))->detect($files);
+        $gaps = (new GapDetector(CsvExporter::CADENCE))->detect($files);
+        // сколько пропусков попадает под порог восстановления
+        $maxGap = CsvExporter::DEFAULT_MAX_GAP;
+        $fillable = array_values(array_filter($gaps, fn($g) => $g['missing_points'] <= $maxGap));
+        $fillablePoints = array_sum(array_column($fillable, 'missing_points'));
 
         $this->render('station', [
             'station' => $station,
             'params'  => $paramsView,
             'files'   => $files,
             'gaps'    => $gaps,
+            'maxGap'  => $maxGap,
+            'fillableCount' => count($fillable),
+            'fillablePoints' => $fillablePoints,
             'from'    => $station['first_data_at'],
             'to'      => $station['last_data_at'],
         ], $station['title'], [

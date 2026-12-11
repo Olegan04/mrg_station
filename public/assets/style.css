@@ -84,6 +84,10 @@ a.card:hover { box-shadow: 0 4px 14px rgba(20,40,80,.18); transform: translateY(
 .direct-hit { background: #e8f3ec; border: 1px solid #bcd9c6; border-radius: 6px; padding: 10px 14px; }
 .note { color: #789; font-size: .85rem; font-style: italic; margin-top: 14px; }
 
+/* --- чекбоксы в формах --- */
+.chk { display: flex; gap: 6px; align-items: center; font-size: .88rem; color: #456; cursor: pointer; }
+.chk input { accent-color: #1e3a5f; }
+
 /* --- график --- */
 #chart { width: 100%; height: auto; background: #fff; border: 1px solid #e3e8ef; border-radius: 6px; }
 .chart-btns { display: flex; gap: 8px; margin-bottom: 10px; }

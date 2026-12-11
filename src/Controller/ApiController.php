@@ -3,13 +3,15 @@
 namespace App\Controller;
 
 use App\Repository\StationRepository;
-use App\Service\Parser\Gr2Parser;
+use App\Service\CsvExporter;
 use App\Service\TimeRange;
 
 /**
  * JSON-API для графика-предпросмотра на странице станции.
- * /station/{serial}/data.json?last=48            — последние N часов
+ * /station/{serial}/data.json?last=48                     — последние N часов
  * /station/{serial}/data.json?from=..&from_time=..&to=..&to_time=..
+ * Дополнительно: fill=1&max_gap=60 — восстановление пропусков (та же
+ * логика, что в CSV-выгрузке: линейная интерполяция коротких дыр).
  * Данные прореживаются до 800 корзин (усреднение), пустые корзины — null.
  */
 class ApiController
@@ -44,6 +46,9 @@ class ApiController
             $to = $from + $last * 3600;
         }
 
+        $fill = filter_var($_GET['fill'] ?? '0', FILTER_VALIDATE_BOOLEAN);
+        $maxGap = min(1000, max(1, (int)($_GET['max_gap'] ?? CsvExporter::DEFAULT_MAX_GAP)));
+
         $files = $this->stations->filesOf((int)$st['id'], $from, $to);
         $n = self::BUCKETS;
         $span = max(1, $to - $from);
@@ -52,43 +57,35 @@ class ApiController
         $sum2 = array_fill(0, $n, 0.0);
         $cnt = array_fill(0, $n, 0);
 
-        $parser = new Gr2Parser();
-        foreach ($files as $f) {
-            if (!is_file($f['local_path'])) {
-                continue;
-            }
-            $r = $parser->parse($f['local_path']);
-            if ($r['corrupt']) {
-                continue;
-            }
-            foreach ($r['records'] as $rec) {
-                if ($rec['ts'] < $from || $rec['ts'] > $to) {
-                    continue;
+        (new CsvExporter())->stream($files, $from, $to,
+            function (array $row) use (&$sum1, &$sum2, &$cnt, $from, $bucketWidth, $n) {
+                $idx = (int)floor(($row[0] - $from) / $bucketWidth);
+                if ($idx < 0) {
+                    return;
                 }
-                $idx = (int)floor(($rec['ts'] - $from) / $bucketWidth);
                 if ($idx >= $n) {
                     $idx = $n - 1;
                 }
-                $sum1[$idx] += $rec['ch1'];
-                $sum2[$idx] += $rec['ch2'];
+                $sum1[$idx] += $row[1];
+                $sum2[$idx] += $row[2];
                 $cnt[$idx]++;
-            }
-        }
+            }, 0, $fill, $maxGap);
+
         $c1 = [];
         $c2 = [];
         $t = [];
         for ($i = 0; $i < $n; $i++) {
             $t[] = gmdate('Y-m-d H:i:s', (int)($from + ($i + 0.5) * $bucketWidth));
-            $c1[] = $cnt[$i] ? $sum1[$i] / $cnt[$i] : null;
-            $c2[] = $cnt[$i] ? $sum2[$i] / $cnt[$i] : null;
+            $c1[] = $cnt[$i] ? round($sum1[$i] / $cnt[$i], 2) : null;
+            $c2[] = $cnt[$i] ? round($sum2[$i] / $cnt[$i], 2) : null;
         }
         echo json_encode([
             'from' => gmdate('Y-m-d H:i:s', $from),
             'to' => gmdate('Y-m-d H:i:s', $to),
             'points' => array_sum($cnt),
             't' => $t,
-            'c1' => array_map(fn($v) => $v === null ? null : round($v, 2), $c1),
-            'c2' => array_map(fn($v) => $v === null ? null : round($v, 2), $c2),
+            'c1' => $c1,
+            'c2' => $c2,
         ], JSON_UNESCAPED_UNICODE);
     }
 }
