@@ -1,0 +1,426 @@
+<?php
+
+namespace App\Service\Analytics;
+
+use App\Service\Analytics\Fft;
+use App\Service\GapDetector;
+use App\Service\Parser\Gr2Parser;
+
+/**
+ * Аналитика по данным станции (этап 3). Считается на лету по сырым .gr2,
+ * результаты кэшируются в файлы (TTL), сырые данные не изменяются.
+ *
+ * Виды:
+ *  - stats:     min/max/mean/σ по окнам (час/сутки) + суточный профиль
+ *  - spectrum:  периодограмма (FFT, окно Ханна), топ-периоды
+ *  - anomalies: отклонения от скользящего среднего (z-порог σ)
+ *  - quality:   полнота по месяцам, гистограмма пропусков, сдвиги часов,
+ *               история телеметрии
+ */
+class AnalyticsService
+{
+    public const CADENCE = 10;
+    private const CACHE_TTL = 3600;
+
+    private string $cacheDir;
+
+    public function __construct(string $cacheDir)
+    {
+        $this->cacheDir = rtrim($cacheDir, '/\\');
+        if (!is_dir($this->cacheDir)) {
+            @mkdir($this->cacheDir, 0775, true);
+        }
+    }
+
+    /**
+     * Точка входа с кэшем. $params уже провалидированы контроллером.
+     * @return array{error:string}|array
+     */
+    public function get(string $kind, array $files, array $params, callable $qualityExtras): array
+    {
+        $key = md5($kind . '|' . json_encode($params) . '|' . count($files) . '|' .
+            ($files ? end($files)['remote_path'] : ''));
+        $cacheFile = $this->cacheDir . '/' . $key . '.json';
+        if (is_file($cacheFile) && time() - filemtime($cacheFile) < self::CACHE_TTL) {
+            $hit = json_decode((string)file_get_contents($cacheFile), true);
+            if (is_array($hit)) {
+                return $hit;
+            }
+        }
+        $from = $params['from'];
+        $to = $params['to'];
+        switch ($kind) {
+            case 'stats':
+                $data = $this->stats($files, $from, $to, (string)$params['bucket']);
+                break;
+            case 'spectrum':
+                $data = $this->spectrum($files, $from, $to);
+                break;
+            case 'anomalies':
+                $data = $this->anomalies($files, $from, $to, (int)$params['win_min'], (float)$params['k']);
+                break;
+            case 'quality':
+                $data = $this->quality($files, $qualityExtras());
+                break;
+            default:
+                return ['error' => 'неизвестный вид аналитики'];
+        }
+        @file_put_contents($cacheFile, json_encode($data, JSON_UNESCAPED_UNICODE));
+        return $data;
+    }
+
+    /** Единый проход по ряду (дедупликация как в CsvExporter). */
+    private function iterate(array $files, ?int $from, ?int $to, callable $cb): void
+    {
+        $parser = new Gr2Parser();
+        $lastTs = null;
+        foreach ($files as $f) {
+            if (!is_file($f['local_path'])) {
+                continue;
+            }
+            $r = $parser->parse($f['local_path']);
+            if ($r['corrupt']) {
+                continue;
+            }
+            foreach ($r['records'] as $rec) {
+                if ($from !== null && $rec['ts'] < $from) {
+                    continue;
+                }
+                if ($to !== null && $rec['ts'] > $to) {
+                    continue;
+                }
+                if ($lastTs !== null && $rec['ts'] <= $lastTs) {
+                    continue;
+                }
+                $lastTs = $rec['ts'];
+                $cb($rec['ts'], $rec['ch1'], $rec['ch2']);
+            }
+        }
+    }
+
+    // ---------- статистика по окнам ----------
+
+    public function stats(array $files, ?int $from, ?int $to, string $bucket): array
+    {
+        $sec = $bucket === 'day' ? 86400 : 3600;
+        $b = [];
+        $prof = [];
+        for ($h = 0; $h < 24; $h++) {
+            $prof[$h] = ['n' => 0, 's1' => 0.0, 's2' => 0.0];
+        }
+        $tot = ['n' => 0, 'min1' => PHP_FLOAT_MAX, 'max1' => -PHP_FLOAT_MAX, 's1' => 0.0, 's1sq' => 0.0,
+                     'min2' => PHP_FLOAT_MAX, 'max2' => -PHP_FLOAT_MAX, 's2' => 0.0, 's2sq' => 0.0];
+        $this->iterate($files, $from, $to, function (int $ts, $c1, $c2) use (&$b, &$prof, &$tot, $sec) {
+            $k = intdiv($ts, $sec);
+            if (!isset($b[$k])) {
+                $b[$k] = ['n' => 0, 'min1' => PHP_FLOAT_MAX, 'max1' => -PHP_FLOAT_MAX, 's1' => 0.0, 's1sq' => 0.0,
+                          'min2' => PHP_FLOAT_MAX, 'max2' => -PHP_FLOAT_MAX, 's2' => 0.0, 's2sq' => 0.0];
+            }
+            self::acc($b[$k], $c1, $c2);
+            self::acc($tot, $c1, $c2);
+            $h = (int)gmdate('G', $ts);
+            $prof[$h]['n']++;
+            $prof[$h]['s1'] += $c1;
+            $prof[$h]['s2'] += $c2;
+        });
+        ksort($b);
+        $rows = [];
+        foreach ($b as $k => $a) {
+            $rows[] = self::row($a, $k * $sec, ($k + 1) * $sec - 1);
+        }
+        $profile = [];
+        for ($h = 0; $h < 24; $h++) {
+            $profile[] = ['hour' => $h,
+                'mean1' => $prof[$h]['n'] ? round($prof[$h]['s1'] / $prof[$h]['n'], 2) : null,
+                'mean2' => $prof[$h]['n'] ? round($prof[$h]['s2'] / $prof[$h]['n'], 2) : null];
+        }
+        return ['bucket_sec' => $sec, 'rows' => $rows, 'profile' => $profile,
+                'summary' => self::row($tot, null, null)];
+    }
+
+    private static function acc(array &$a, $c1, $c2): void
+    {
+        $a['n']++;
+        $a['min1'] = min($a['min1'], (float)$c1);
+        $a['max1'] = max($a['max1'], (float)$c1);
+        $a['s1'] += $c1;
+        $a['s1sq'] += $c1 * $c1;
+        $a['min2'] = min($a['min2'], (float)$c2);
+        $a['max2'] = max($a['max2'], (float)$c2);
+        $a['s2'] += $c2;
+        $a['s2sq'] += $c2 * $c2;
+    }
+
+    private static function row(array $a, ?int $tsFrom, ?int $tsTo): array
+    {
+        $r = ['n' => $a['n']];
+        if ($tsFrom !== null) {
+            $r['from'] = gmdate('Y-m-d H:i:s', $tsFrom);
+            $r['to'] = gmdate('Y-m-d H:i:s', $tsTo);
+        }
+        foreach ([1, 2] as $ch) {
+            $n = max(1, $a['n']);
+            $mean = $a["s$ch"] / $n;
+            $var = max(0, $a["s{$ch}sq"] / $n - $mean * $mean);
+            if ($a['n'] === 0) {
+                $r["min$ch"] = $r["mean$ch"] = $r["max$ch"] = $r["std$ch"] = null;
+            } else {
+                $r["min$ch"] = (int)$a["min$ch"];
+                $r["mean$ch"] = round($mean, 2);
+                $r["max$ch"] = (int)$a["max$ch"];
+                $r["std$ch"] = round(sqrt($var), 2);
+            }
+        }
+        return $r;
+    }
+
+    // ---------- спектр ----------
+
+    public function spectrum(array $files, ?int $from, ?int $to): array
+    {
+        if ($from !== null && $to !== null && $to - $from > 14 * 86400) {
+            return ['error' => 'окно спектра — не больше 14 дней'];
+        }
+        $t1 = [];
+        $t2 = [];
+        $this->iterate($files, $from, $to, function (int $ts, $c1, $c2) use (&$t1, &$t2) {
+            $t1[] = (float)$c1;
+            $t2[] = (float)$c2;
+        });
+        $nRaw = count($t1);
+        if ($nRaw < 128) {
+            return ['error' => 'слишком мало точек для спектра (нужно ≥128)'];
+        }
+        return $this->periodogram([$t1, $t2], $nRaw);
+    }
+
+    /** @param float[][] $channels */
+    private function periodogram(array $channels, int $nRaw): array
+    {
+        $n = 1;
+        while ($n < $nRaw) {
+            $n <<= 1;
+        }
+        $out = ['n_points' => $nRaw, 'n_fft' => $n, 'series' => [], 'peaks' => []];
+        $binned = null;
+        foreach ($channels as $ci => $t) {
+            $mean = array_sum($t) / count($t);
+            $re = [];
+            $im = [];
+            $wsum = 0.0;
+            for ($i = 0; $i < $n; $i++) {
+                $v = $i < $nRaw ? $t[$i] - $mean : 0.0;
+                $w = 0.5 * (1 - cos(2 * M_PI * $i / ($nRaw - 1))); // Ханн по фактической длине
+                $wsum += $w;
+                $re[] = $v * $w;
+                $im[] = 0.0;
+            }
+            Fft::transform($re, $im);
+            $amp = [];
+            $half = intdiv($n, 2);
+            for ($k = 1; $k <= $half; $k++) {
+                $amp[$k] = 2 * hypot($re[$k], $im[$k]) / max(1e-9, $wsum);
+            }
+            // лог-биннинг: периоды 20 с .. длина окна
+            $tmin = 2 * self::CADENCE;
+            $tmax = $nRaw * self::CADENCE;
+            $B = 500;
+            if ($binned === null) {
+                $binned = array_fill(0, $B, null);
+            }
+            $gmax = max($amp) ?: 1e-9;
+            for ($k = 1; $k <= $half; $k++) {
+                $period = $nRaw * self::CADENCE / $k;
+                if ($period < $tmin || $period > $tmax) {
+                    continue;
+                }
+                $bi = (int)floor(log($period / $tmin) / log($tmax / $tmin) * ($B - 1));
+                $a = $amp[$k] / $gmax;
+                if ($binned[$bi] === null) {
+                    $binned[$bi] = ['p' => $period, 'a' => array_fill(0, count($channels), 0.0)];
+                }
+                $binned[$bi]['a'][$ci] = max($binned[$bi]['a'][$ci], $a);
+            }
+            // локальные максимумы для топ-периодов
+            $prev = 0.0;
+            $pprev = 0.0;
+            for ($k = 2; $k < $half; $k++) {
+                $cur = $amp[$k];
+                if ($cur > $pprev && $cur >= $amp[$k + 1]) {
+                    $out['peaks'][] = ['k' => $k, 'ch' => $ci,
+                        'period_min' => round($nRaw * self::CADENCE / $k / 60, 2),
+                        'amp' => round($amp[$k] / $gmax, 4)];
+                }
+                $pprev = $cur;
+            }
+        }
+        // топ-10 пиков: сильнейшие по обоим каналам
+        usort($out['peaks'], fn($x, $y) => $y['amp'] <=> $x['amp']);
+        $topK = array_slice($out['peaks'], 0, 10);
+        $byPeriod = [];
+        foreach ($topK as $p) {
+            $key = $p['period_min'];
+            $byPeriod[$key] = $byPeriod[$key] ?? ['period_min' => $key, 'amp1' => 0, 'amp2' => 0];
+            $byPeriod[$key]['amp' . ($p['ch'] + 1)] = $p['amp'];
+        }
+        usort($byPeriod, fn($x, $y) => $y['amp1'] + $y['amp2'] <=> $x['amp1'] + $x['amp2']);
+        $out['peaks'] = array_values($byPeriod);
+
+        $series = [];
+        foreach ($binned as $bin) {
+            if ($bin !== null) {
+                $series[] = ['period_min' => round($bin['p'] / 60, 3),
+                             'a1' => round($bin['a'][0], 5), 'a2' => round($bin['a'][1] ?? 0, 5)];
+            }
+        }
+        $out['series'] = $series;
+        return $out;
+    }
+
+    // ---------- аномалии ----------
+
+    public function anomalies(array $files, ?int $from, ?int $to, int $winMin, float $k): array
+    {
+        $W = max(6, intdiv($winMin * 60, self::CADENCE)); // точек в окне
+        $q1 = [];
+        $q2 = [];
+        $s1 = 0.0;
+        $s1sq = 0.0;
+        $s2 = 0.0;
+        $s2sq = 0.0;
+        $events = [];
+        $lastTs = null;
+        $this->iterate($files, $from, $to,
+            function (int $ts, $c1, $c2) use (&$q1, &$q2, &$s1, &$s1sq, &$s2, &$s2sq, &$events, &$lastTs, $W, $k) {
+                for ($ch = 1; $ch <= 2; $ch++) {
+                    $q = $ch === 1 ? $q1 : $q2;
+                    $cnt = count($q);
+                    if ($cnt >= 30) {
+                        $mean = ($ch === 1 ? $s1 : $s2) / $cnt;
+                        $var = max(0, ($ch === 1 ? $s1sq : $s2sq) / $cnt - $mean * $mean);
+                        if ($var > 1e-9) {
+                            $std = sqrt($var);
+                            $v = $ch === 1 ? $c1 : $c2;
+                            $z = ($v - $mean) / $std;
+                            if (abs($z) >= $k) {
+                                $last = $events ? $events[count($events) - 1] : null;
+                                if ($last !== null && $last['ch'] === $ch &&
+                                    $ts - $last['ts_to'] <= 3 * self::CADENCE) {
+                                    $lastE = &$events[count($events) - 1];
+                                    $lastE['ts_to'] = $ts;
+                                    if (abs($z) > $lastE['max_z']) {
+                                        $lastE['max_z'] = round($z, 2);
+                                        $lastE['value'] = $v;
+                                        $lastE['baseline'] = round($mean, 1);
+                                    }
+                                    $lastE['points']++;
+                                    unset($lastE);
+                                } else {
+                                    $events[] = ['ts_from' => $ts, 'ts_to' => $ts, 'ch' => $ch,
+                                                 'max_z' => round($z, 2), 'value' => $v,
+                                                 'baseline' => round($mean, 1), 'points' => 1];
+                                }
+                            }
+                        }
+                    }
+                }
+                // обновляем окно
+                $q1[] = $c1;
+                $s1 += $c1;
+                $s1sq += $c1 * $c1;
+                if (count($q1) > $W) {
+                    $old = array_shift($q1);
+                    $s1 -= $old;
+                    $s1sq -= $old * $old;
+                }
+                $q2[] = $c2;
+                $s2 += $c2;
+                $s2sq += $c2 * $c2;
+                if (count($q2) > $W) {
+                    $old = array_shift($q2);
+                    $s2 -= $old;
+                    $s2sq -= $old * $old;
+                }
+                $lastTs = $ts;
+            });
+        usort($events, fn($a, $b) => abs($b['max_z']) <=> abs($a['max_z']));
+        $top = array_slice($events, 0, 300);
+        usort($top, fn($a, $b) => $a['ts_from'] <=> $b['ts_from']);
+        foreach ($top as &$e) {
+            $e['from'] = gmdate('Y-m-d H:i:s', $e['ts_from']);
+            $e['to'] = gmdate('Y-m-d H:i:s', $e['ts_to']);
+            unset($e['ts_from'], $e['ts_to']);
+        }
+        return ['window_points' => $W, 'k' => $k,
+                'total' => count($events), 'events' => $top,
+                'by_ch' => [1 => count(array_filter($events, fn($e) => $e['ch'] === 1)),
+                            2 => count(array_filter($events, fn($e) => $e['ch'] === 2))]];
+    }
+
+    // ---------- качество данных ----------
+
+    public function quality(array $files, array $extras): array
+    {
+        $months = [];
+        $this->iterate($files, null, null, function (int $ts) use (&$months) {
+            $m = gmdate('Y-m', $ts);
+            if (!isset($months[$m])) {
+                $months[$m] = ['n' => 0];
+            }
+            $months[$m]['n']++;
+        });
+        // ожидаемое число точек в месяце — из объединения интервалов файлов
+        $intervals = [];
+        foreach ($files as $f) {
+            if ($f['ts_from'] !== null && $f['ts_to'] !== null) {
+                $intervals[] = [(int)$f['ts_from'], (int)$f['ts_to']];
+            }
+        }
+        usort($intervals, fn($a, $b) => $a[0] <=> $b[0]);
+        $merged = [];
+        foreach ($intervals as $iv) {
+            if ($merged && $iv[0] <= end($merged)[1] + self::CADENCE * 2) {
+                $last = &$merged[count($merged) - 1];
+                $last[1] = max($last[1], $iv[1]);
+                unset($last);
+            } else {
+                $merged[] = $iv;
+            }
+        }
+        $expect = [];
+        foreach ($merged as $iv) {
+            $cur = $iv[0];
+            while ($cur <= $iv[1]) {
+                $m = gmdate('Y-m', $cur);
+                $monthEnd = gmmktime(0, 0, 0, (int)substr($m, 5, 2) + 1, 1, (int)substr($m, 0, 4)) - 1;
+                $segEnd = min($iv[1], $monthEnd);
+                $expect[$m] = ($expect[$m] ?? 0) + intdiv($segEnd - $cur, self::CADENCE) + 1;
+                $cur = $segEnd + 1;
+            }
+        }
+        ksort($months);
+        $completeness = [];
+        foreach ($months as $m => $a) {
+            $e = $expect[$m] ?? $a['n'];
+            $completeness[] = ['month' => $m, 'points' => $a['n'], 'expected' => $e,
+                               'pct' => $e > 0 ? round(min(100, $a['n'] * 100 / $e), 1) : 0];
+        }
+        $gaps = (new GapDetector(self::CADENCE))->detect($files);
+        $hist = ['1' => 0, '2-6' => 0, '7-60' => 0, '61+' => 0];
+        foreach ($gaps as $g) {
+            if ($g['missing_points'] <= 1) {
+                $hist['1']++;
+            } elseif ($g['missing_points'] <= 6) {
+                $hist['2-6']++;
+            } elseif ($g['missing_points'] <= 60) {
+                $hist['7-60']++;
+            } else {
+                $hist['61+']++;
+            }
+        }
+        return ['completeness' => $completeness,
+                'gaps_total' => count($gaps),
+                'gaps_missing_points' => array_sum(array_column($gaps, 'missing_points')),
+                'gap_histogram' => $hist] + $extras;
+    }
+}

@@ -39,6 +39,10 @@ try {
         (new StationController($stations, $stationsCfg))->station(strtoupper($m[1]));
     } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})/data\.json$#i', $route, $m)) {
         (new ApiController($stations))->data(strtoupper($m[1]));
+    } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})/analytics\.json$#i', $route, $m)) {
+        (new ApiController($stations))->analytics(strtoupper($m[1]));
+    } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})/analytics\.csv$#i', $route, $m)) {
+        (new ApiController($stations))->analyticsCsv(strtoupper($m[1]));
     } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})/export$#i', $route, $m)) {
         (new ExportController($stations))->export(strtoupper($m[1]));
     } else {

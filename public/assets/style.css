@@ -86,8 +86,19 @@ a.card:hover { box-shadow: 0 4px 14px rgba(20,40,80,.18); transform: translateY(
 
 /* --- график --- */
 #chart { width: 100%; height: auto; background: #fff; border: 1px solid #e3e8ef; border-radius: 6px; }
-.chart-btns { display: flex; gap: 8px; margin-bottom: 10px; }
+.chart-btns { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
 .chart-btns .btn.active { background: #2b5285; }
+.chk { display: flex; gap: 6px; align-items: center; font-size: .88rem; color: #456; cursor: pointer; }
+.chk input { accent-color: #1e3a5f; }
+
+/* --- аналитика --- */
+.an-kind, .an-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.an-controls label { display: flex; gap: 6px; align-items: center; font-size: .88rem; color: #456; }
+.an-controls input, .an-controls select {
+  border: 1px solid #b9c8da; border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: .88rem;
+}
+#anResult canvas { width: 100%; height: auto; background: #fff; border: 1px solid #e3e8ef; border-radius: 6px; margin: 8px 0; }
+#anResult .tbl-wrap { max-height: 420px; overflow: auto; border: 1px solid #e3e8ef; border-radius: 6px; }
 
 /* --- таблицы --- */
 table { border-collapse: collapse; width: 100%; background: #fff; }

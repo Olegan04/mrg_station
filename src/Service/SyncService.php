@@ -70,7 +70,50 @@ class SyncService
         }
         $stationId = $this->stations->upsert($parsed['serial'], $this->regionOf($path));
         $this->stations->updateParams($stationId, $parsed['sections']);
+        $this->logTelemetry($stationId, $parsed['sections']);
         $this->stats['txtFiles']++;
+    }
+
+    /**
+     * История телеметрии для отчёта о качестве: добавляем запись, когда
+     * значения изменились или последняя запись старше суток (не спамим
+     * одинаковыми строками каждые 10 минут).
+     */
+    private function logTelemetry(int $stationId, array $sections): void
+    {
+        $p = $sections['MGR Parameters'] ?? [];
+        if (!$p) {
+            return;
+        }
+        $voltage = null;
+        foreach (['Main voltage (V)', 'Main Voltage (mV)'] as $k) {
+            if (isset($p[$k]) && is_numeric($v = trim($p[$k]))) {
+                $voltage = $k === 'Main Voltage (mV)' ? (float)$v / 1000 : (float)$v;
+                break;
+            }
+        }
+        $temp = null;
+        if (isset($p['Device temperature (C)']) && is_numeric($v = trim($p['Device temperature (C)']))) {
+            $temp = (float)$v;
+        }
+        $gsm = null;
+        foreach (['GSM sygnal quality', 'GSM signal quality', 'Sygnal Quality'] as $k) {
+            if (isset($p[$k])) {
+                $gsm = trim(explode(',', (string)$p[$k])[0]);
+                break;
+            }
+        }
+        $last = $this->stations->lastTelemetry($stationId);
+        $now = time();
+        if ($last !== null) {
+            $same = abs(($last['voltage'] ?? -1) - ($voltage ?? -1)) < 1e-9
+                && abs(($last['temperature'] ?? -1) - ($temp ?? -1)) < 1e-9
+                && (string)($last['gsm'] ?? '') === (string)$gsm;
+            if ($same && $now - (int)$last['synced_at'] < 86400) {
+                return;
+            }
+        }
+        $this->stations->insertTelemetry($stationId, $now, $voltage, $temp, $gsm);
     }
 
     private function handleData(string $path, array $entry): void

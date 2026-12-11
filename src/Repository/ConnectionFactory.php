@@ -58,6 +58,13 @@ class ConnectionFactory
             UNIQUE(remote_path)
         )');
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_files_station_time ON data_files(station_id, ts_from)');
+        // история телеметрии для отчёта о качестве данных
+        $pdo->exec('CREATE TABLE IF NOT EXISTS telemetry_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            station_id INTEGER NOT NULL,
+            synced_at INTEGER NOT NULL,
+            voltage REAL, temperature REAL, gsm TEXT
+        )');
         // last_seen_at: время последней загрузки файлов станцией на сервер
         // (из remote_mtime листинга nginx) — индикатор живости, не зависящий
         // от сбитых часов самой станции

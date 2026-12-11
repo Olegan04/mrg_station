@@ -84,6 +84,44 @@ class StationRepository
         return $row ?: null;
     }
 
+    /** Последние записи истории телеметрии станции. */
+    public function telemetryLog(int $stationId, int $limit = 30): array
+    {
+        try {
+            $st = $this->db->prepare(
+                'SELECT synced_at, voltage, temperature, gsm FROM telemetry_log
+                 WHERE station_id = ? ORDER BY synced_at DESC LIMIT ' . (int)$limit
+            );
+            $st->execute([$stationId]);
+            return $st->fetchAll();
+        } catch (\PDOException $e) {
+            return []; // таблицы может ещё не быть (sync не создавал)
+        }
+    }
+
+    /** Последняя запись телеметрии (для дедупликации при синке). */
+    public function lastTelemetry(int $stationId): ?array
+    {
+        try {
+            $st = $this->db->prepare(
+                'SELECT synced_at, voltage, temperature, gsm FROM telemetry_log
+                 WHERE station_id = ? ORDER BY synced_at DESC LIMIT 1'
+            );
+            $st->execute([$stationId]);
+            $row = $st->fetch();
+            return $row ?: null;
+        } catch (\PDOException $e) {
+            return null;
+        }
+    }
+
+    public function insertTelemetry(int $stationId, int $syncedAt, ?float $voltage, ?float $temperature, ?string $gsm): void
+    {
+        $this->db->prepare(
+            'INSERT INTO telemetry_log (station_id, synced_at, voltage, temperature, gsm) VALUES (?,?,?,?,?)'
+        )->execute([$stationId, $syncedAt, $voltage, $temperature, $gsm]);
+    }
+
     public function filesOf(int $stationId, ?int $from = null, ?int $to = null, bool $dataOnly = true): array
     {
         $sql = 'SELECT * FROM data_files WHERE station_id = ?';
