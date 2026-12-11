@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../src/autoload.php';
 
+use App\Controller\ApiController;
 use App\Controller\ExportController;
 use App\Controller\StationController;
 use App\Repository\ConnectionFactory;
@@ -13,7 +14,13 @@ $config = require __DIR__ . '/../config/config.php';
 $stationsCfg = require __DIR__ . '/../config/stations.php';
 
 $pdo = ConnectionFactory::create($config['db_path']);
-ConnectionFactory::migrate($pdo);
+// миграции выполняет только bin/sync.php: на веб-запросах CREATE TABLE
+// брал бы блокировку записи и конфликтовал с синхронизатором
+if (!ConnectionFactory::tablesExist($pdo)) {
+    http_response_code(503);
+    echo 'База ещё не создана. Дождитесь первой синхронизации или запустите: docker compose exec sync php bin/sync.php';
+    return;
+}
 
 $stations = new StationRepository($pdo);
 
@@ -30,6 +37,8 @@ try {
         (new StationController($stations, $stationsCfg))->region(strtolower($m[1]));
     } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})$#i', $route, $m)) {
         (new StationController($stations, $stationsCfg))->station(strtoupper($m[1]));
+    } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})/data\.json$#i', $route, $m)) {
+        (new ApiController($stations))->data(strtoupper($m[1]));
     } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})/export$#i', $route, $m)) {
         (new ExportController($stations))->export(strtoupper($m[1]));
     } else {

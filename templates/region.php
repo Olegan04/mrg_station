@@ -22,4 +22,7 @@
     </div>
   <?php endforeach; ?>
 </div>
+<?php if (array_sum(array_column($rows, 'file_count')) == 0): ?>
+  <p class="note">В этом регионе нет обработанных файлов данных: станции старого парка могли записывать данные в формате .gr1, который пока не поддерживается.</p>
+<?php endif; ?>
 <?php endif; ?>

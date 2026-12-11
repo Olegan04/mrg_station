@@ -1,8 +1,10 @@
 services:
   app:
     build: .
+    # только локальная машина; чтобы открыть из локальной сети —
+    # замените на "8080:8080" (осознанно)
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       # данные (зеркало файлов + sqlite) переживают пересборку контейнера
       - appdata:/var/www/html/data
@@ -13,6 +15,9 @@ services:
   sync:
     build: .
     command: ["sh", "-c", "php -d memory_limit=1024M bin/sync.php && while true; do sleep 600; php -d memory_limit=1024M bin/sync.php; done"]
+    environment:
+      MGR_USER: "${MGR_USER:?создайте .env с MGR_USER и MGR_PASS, см. .env.example}"
+      MGR_PASS: "${MGR_PASS:?создайте .env с MGR_USER и MGR_PASS, см. .env.example}"
     volumes:
       - appdata:/var/www/html/data
       - varlogs:/var/www/html/var

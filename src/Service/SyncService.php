@@ -57,16 +57,19 @@ class SyncService
     private function handleTxt(string $path, array $entry): void
     {
         $local = $this->localPath($path);
-        if (!is_file($local) && !$this->download($path, $local)) {
+        // телеметрия обновляется станциями регулярно — перекачиваем при
+        // изменении размера файла (напряжение/температура/баланс не должны
+        // застывать на дне первого синка)
+        $stale = !is_file($local) || filesize($local) !== (int)$entry['size'];
+        if ($stale && !$this->download($path, $local)) {
             return;
         }
-        $serial = (new TxtParser())->parse($local)['serial'];
-        if ($serial === '') {
+        $parsed = (new TxtParser())->parse($local);
+        if ($parsed['serial'] === '') {
             return;
         }
-        $stationId = $this->stations->upsert($serial, $this->regionOf($path));
-        $sections = (new TxtParser())->parse($local)['sections'];
-        $this->stations->updateParams($stationId, $sections);
+        $stationId = $this->stations->upsert($parsed['serial'], $this->regionOf($path));
+        $this->stations->updateParams($stationId, $parsed['sections']);
         $this->stats['txtFiles']++;
     }
 

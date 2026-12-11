@@ -17,9 +17,10 @@ class StationController
         $this->cfg = $stationsCfg;
     }
 
-    /** Главная: только регионы (карточки). */
+    /** Главная: только регионы (карточки) + поиск по серийнику. */
     public function home(): void
     {
+        $q = trim((string)($_GET['q'] ?? ''));
         $rows = $this->stations->findAll();
         $regions = [];
         foreach ($rows as $r) {
@@ -31,16 +32,29 @@ class StationController
                     'stations' => 0,
                     'live' => 0,
                     'last_data_at' => 0,
+                    'serials' => [],
                 ];
             }
             $regions[$code]['stations']++;
+            $regions[$code]['serials'][] = $r['serial'];
             if ($this->isLive($r)) {
                 $regions[$code]['live']++;
             }
             $regions[$code]['last_data_at'] = max($regions[$code]['last_data_at'], (int)($r['last_seen_at'] ?? 0));
         }
+        // поиск: фильтруем регионы по серийникам станций и названию региона
+        $direct = null;
+        if ($q !== '') {
+            if (preg_match('#^[0-9A-Fa-f]{16}$#', $q) && $this->stations->findBySerial(strtoupper($q))) {
+                $direct = strtoupper($q);
+            }
+            $needle = '/' . preg_quote($q, '/') . '/i';
+            $regions = array_filter($regions, fn($g) =>
+                preg_match($needle, implode(' ', $g['serials'])) ||
+                preg_match($needle, $g['title']));
+        }
         uasort($regions, fn($a, $b) => strcasecmp($a['title'], $b['title']));
-        $this->render('home', ['regions' => $regions], 'Регионы');
+        $this->render('home', ['regions' => $regions, 'q' => $q, 'direct' => $direct], 'Регионы');
     }
 
     /** Страница региона: список станций (городов). */
@@ -98,7 +112,7 @@ class StationController
         }
 
         $files = $this->stations->filesOf((int)$station['id']);
-        $gaps = (new GapDetector(10))->detectBetweenFiles($files);
+        $gaps = (new GapDetector(10))->detect($files);
 
         $this->render('station', [
             'station' => $station,

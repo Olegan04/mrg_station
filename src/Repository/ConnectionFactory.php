@@ -16,7 +16,21 @@ class ConnectionFactory
         $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
         $pdo->exec('PRAGMA journal_mode = WAL');
+        // два процесса (app и sync) работают с базой одновременно —
+        // ждём блокировку до 5 с вместо мгновенной ошибки "database is locked"
+        $pdo->exec('PRAGMA busy_timeout = 5000');
         return $pdo;
+    }
+
+    /** Есть ли уже таблицы (создаёт их только bin/sync.php). */
+    public static function tablesExist(PDO $pdo): bool
+    {
+        try {
+            $pdo->query('SELECT 1 FROM stations LIMIT 1');
+            return true;
+        } catch (\PDOException $e) {
+            return false;
+        }
     }
 
     public static function migrate(PDO $pdo): void

@@ -75,6 +75,20 @@ a.card:hover { box-shadow: 0 4px 14px rgba(20,40,80,.18); transform: translateY(
 .params-section summary:hover { color: #1464b4; }
 .params-section[open] summary { margin-bottom: 8px; }
 
+/* --- поиск --- */
+.search-form { display: flex; gap: 8px; margin-bottom: 18px; }
+.search-form input[type=text] {
+  flex: 1; max-width: 420px; border: 1px solid #b9c8da; border-radius: 4px;
+  padding: 8px 10px; font-family: inherit; font-size: .9rem;
+}
+.direct-hit { background: #e8f3ec; border: 1px solid #bcd9c6; border-radius: 6px; padding: 10px 14px; }
+.note { color: #789; font-size: .85rem; font-style: italic; margin-top: 14px; }
+
+/* --- график --- */
+#chart { width: 100%; height: auto; background: #fff; border: 1px solid #e3e8ef; border-radius: 6px; }
+.chart-btns { display: flex; gap: 8px; margin-bottom: 10px; }
+.chart-btns .btn.active { background: #2b5285; }
+
 /* --- таблицы --- */
 table { border-collapse: collapse; width: 100%; background: #fff; }
 th, td { padding: 7px 10px; border-bottom: 1px solid #e3e8ef; text-align: left; font-size: .88rem; }

@@ -19,10 +19,8 @@ class StationRepository
         $st->execute([$serial]);
         $row = $st->fetch();
         if ($row) {
-            if ($regionCode !== '') {
-                $this->db->prepare('UPDATE stations SET region_code = ? WHERE id = ?')
-                    ->execute([$regionCode, $row['id']]);
-            }
+            // регион не перезаписываем: если серийник встречается в двух
+            // каталогах, станция остаётся в регионе первого появления
             return (int)$row['id'];
         }
         $this->db->prepare('INSERT INTO stations (serial, region_code) VALUES (?, ?)')
@@ -91,7 +89,8 @@ class StationRepository
         $sql = 'SELECT * FROM data_files WHERE station_id = ?';
         $args = [$stationId];
         if ($dataOnly) {
-            $sql .= ' AND is_corrupt = 0 AND format = "gr2"';
+            $sql .= ' AND is_corrupt = 0 AND format = ?';
+            $args[] = 'gr2';
         }
         if ($from !== null) {
             $sql .= ' AND ts_to >= ?';

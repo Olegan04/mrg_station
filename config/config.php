@@ -1,11 +1,13 @@
 <?php
 
 return [
-    // Удалённый сервер данных MGR
+    // Удалённый сервер данных MGR.
+    // Логин и пароль берутся из переменных окружения (docker compose читает
+    // их из файла .env рядом с docker-compose.yml — в git он не попадает).
     'remote' => [
         'base_url' => 'http://mgr.imces.ru',
-        'user'     => 'adv',
-        'password' => 'ujhlttd',
+        'user'     => getenv('MGR_USER') ?: '',
+        'password' => getenv('MGR_PASS') ?: '',
         'timeout'  => 60,
     ],
 
@@ -18,8 +20,10 @@ return [
     // Максимальная глубина рекурсивного обхода каталогов сервера
     'scan_max_depth' => 4,
 
-    // Каталоги сервера, которые не нужно обходить
-    'scan_exclude' => ['Software', 'temp', 'ttt', 'mgr-test', 'mgr-test2025', 'Archive Kireevsk'],
+    // Каталоги сервера, которые не нужно обходить.
+    // Имя сопоставляется на ЛЮБОЙ глубине: исключает и корневые mgr-test*,
+    // и вложенные test/ внутри регионов (mgr-irkutsk/test, mgr-k/test).
+    'scan_exclude' => ['Software', 'temp', 'test', 'ttt', 'mgr-test', 'mgr-test2025', 'Archive Kireevsk'],
 
     // Шаг дискретизации по форматам, с (для поиска пропусков)
     'cadence' => [
