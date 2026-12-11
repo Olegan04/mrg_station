@@ -22,9 +22,9 @@ class ExportController
             echo 'Станция не найдена';
             return;
         }
-        $from = $this->parseDate($_GET['from'] ?? '');
-        $to = $this->parseDate($_GET['to'] ?? '', true);
-        if (($from !== null || $to !== null) && $from !== null && $to !== null && $from > $to) {
+        $from = $this->parseDateTime($_GET['from'] ?? '', $_GET['from_time'] ?? '');
+        $to = $this->parseDateTime($_GET['to'] ?? '', $_GET['to_time'] ?? '', true);
+        if ($from !== null && $to !== null && $from > $to) {
             http_response_code(400);
             echo 'Некорректный период: начало больше конца';
             return;
@@ -36,20 +36,40 @@ class ExportController
             return;
         }
         $name = sprintf('%s_%s_%s.csv', $serial,
-            $from !== null ? gmdate('Ymd', $from) : 'start',
-            $to !== null ? gmdate('Ymd', $to) : 'now');
+            $from !== null ? gmdate('Ymd_Hi', $from) : 'start',
+            $to !== null ? gmdate('Ymd_Hi', $to) : 'now');
         (new CsvExporter())->download($files, $from, $to, $name);
     }
 
-    private function parseDate(string $s, bool $endOfDay = false): ?int
+    /**
+     * Разбор даты + необязательного времени (HH:MM) в unix UTC.
+     * Без времени: from -> 00:00, to -> 23:59:59 (конец дня).
+     */
+    private function parseDateTime(string $date, string $time, bool $endOfDay = false): ?int
     {
-        if ($s === '' || !preg_match('#^\d{4}-\d{2}-\d{2}$#', $s)) {
+        if ($date === '' || !preg_match('#^\d{4}-\d{2}-\d{2}$#', $date)) {
             return null;
         }
-        $t = strtotime($s . ' UTC');
-        if ($endOfDay) {
+        $h = 0;
+        $m = 0;
+        $hasTime = $time !== '' && preg_match('#^(\d{1,2}):(\d{2})$#', $time, $tm);
+        if ($hasTime) {
+            $h = (int)$tm[1];
+            $m = (int)$tm[2];
+            if ($h > 23 || $m > 59) {
+                $hasTime = false;
+                $h = 0;
+                $m = 0;
+            }
+        }
+        $t = strtotime(sprintf('%s %02d:%02d UTC', $date, $h, $m));
+        if ($t === false) {
+            return null;
+        }
+        // время не указано у "по" — берём конец дня
+        if ($endOfDay && !$hasTime) {
             $t += 86399;
         }
-        return $t === false ? null : (int)$t;
+        return (int)$t;
     }
 }

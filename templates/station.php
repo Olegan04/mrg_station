@@ -12,11 +12,13 @@
 <section class="panel">
   <h2>Выгрузка CSV</h2>
   <form class="export" method="get" action="/station/<?= $station['serial'] ?>/export">
-    <label>Период с <input type="date" name="from" value="<?= $from ? gmdate('Y-m-d', $from) : '' ?>"></label>
+    <label>с <input type="date" name="from" value="<?= $from ? gmdate('Y-m-d', $from) : '' ?>"></label>
+    <label>время <input type="time" name="from_time" value=""></label>
     <label>по <input type="date" name="to" value="<?= $to ? gmdate('Y-m-d', $to) : '' ?>"></label>
+    <label>время <input type="time" name="to_time" value=""></label>
     <button class="btn" type="submit">⬇ Скачать CSV</button>
     <a class="btn btn-ghost btn-sm" href="/station/<?= $station['serial'] ?>/export">все данные</a>
-    <p class="hint">Даты можно не указывать — выгрузится весь период. Формат: <code>datetime_utc;ch1;ch2</code>, разделитель «;», UTF-8 (BOM для Excel).</p>
+    <p class="hint">Время указывать не обязательно: без него «с» — начало дня (00:00), «по» — конец дня (23:59:59). Можно задать только дату, только время или оба поля. Примеры: один день с 07:00 до 12:00; с 12:00 одного дня по 16:00 другого. Время UTC. Формат: <code>datetime_utc;ch1;ch2</code>, разделитель «;», UTF-8 (BOM для Excel).</p>
   </form>
 </section>
 <?php endif; ?>

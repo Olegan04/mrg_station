@@ -59,7 +59,7 @@ a.card:hover { box-shadow: 0 4px 14px rgba(20,40,80,.18); transform: translateY(
 }
 .export { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .export label { display: flex; gap: 8px; align-items: center; font-size: .9rem; color: #456; }
-.export input[type=date] {
+.export input[type=date], .export input[type=time] {
   border: 1px solid #b9c8da; border-radius: 4px; padding: 7px 9px; font-family: inherit; font-size: .9rem;
 }
 .hint { font-size: .8rem; color: #8899aa; flex-basis: 100%; margin: 4px 0 0; }
