@@ -4,7 +4,7 @@ namespace App\Controller;
 
 use App\Repository\StationRepository;
 use App\Service\Analytics\AnalyticsService;
-use App\Service\Parser\Gr2Parser;
+use App\Service\Parser\ParserFactory;
 use App\Service\TimeRange;
 
 /**
@@ -64,12 +64,11 @@ class ApiController
         $sum2 = array_fill(0, $n, 0.0);
         $cnt = array_fill(0, $n, 0);
 
-        $parser = new Gr2Parser();
         foreach ($files as $f) {
             if (!is_file($f['local_path'])) {
                 continue;
             }
-            $r = $parser->parse($f['local_path']);
+            $r = ParserFactory::for((string)$f['format'])['parser']->parse($f['local_path']);
             if ($r['corrupt']) {
                 continue;
             }
@@ -131,8 +130,12 @@ class ApiController
         ];
         $svc = new AnalyticsService($this->cacheDir);
         $sid = (int)$st['id'];
-        $result = $svc->get($kind, $this->stations->filesOf($sid, $kind === 'quality' ? null : $from,
-            $kind === 'quality' ? null : $to), $params,
+        $stationFiles = $this->stations->filesOf($sid, $kind === 'quality' ? null : $from,
+            $kind === 'quality' ? null : $to);
+        // шаг ряда по формату файлов станции (gr1 = 1 с, gr2 = 10 с)
+        $fmt = $stationFiles ? strtolower((string)$stationFiles[0]['format']) : 'gr2';
+        $svc->setCadence(ParserFactory::for($fmt)['cadence']);
+        $result = $svc->get($kind, $stationFiles, $params,
             fn() => $this->qualityExtras($sid));
         if (isset($result['error'])) {
             http_response_code(400);

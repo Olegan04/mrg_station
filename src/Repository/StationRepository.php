@@ -127,8 +127,7 @@ class StationRepository
         $sql = 'SELECT * FROM data_files WHERE station_id = ?';
         $args = [$stationId];
         if ($dataOnly) {
-            $sql .= ' AND is_corrupt = 0 AND format = ?';
-            $args[] = 'gr2';
+            $sql .= ' AND is_corrupt = 0 AND format IN ("gr1","gr2")';
         }
         if ($from !== null) {
             $sql .= ' AND ts_to >= ?';

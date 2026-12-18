@@ -4,7 +4,7 @@ namespace App\Service\Analytics;
 
 use App\Service\Analytics\Fft;
 use App\Service\GapDetector;
-use App\Service\Parser\Gr2Parser;
+use App\Service\Parser\ParserFactory;
 
 /**
  * Аналитика по данным станции (этап 3). Считается на лету по сырым .gr2,
@@ -19,10 +19,11 @@ use App\Service\Parser\Gr2Parser;
  */
 class AnalyticsService
 {
-    public const CADENCE = 10;
     private const CACHE_TTL = 3600;
 
     private string $cacheDir;
+    /** Шаг дискретизации ряда, с (по формату первого файла: gr1=1, gr2=10). */
+    private int $cadence = 10;
 
     public function __construct(string $cacheDir)
     {
@@ -30,6 +31,11 @@ class AnalyticsService
         if (!is_dir($this->cacheDir)) {
             @mkdir($this->cacheDir, 0775, true);
         }
+    }
+
+    public function setCadence(int $seconds): void
+    {
+        $this->cadence = max(1, $seconds);
     }
 
     /**
@@ -72,13 +78,12 @@ class AnalyticsService
     /** Единый проход по ряду (дедупликация как в CsvExporter). */
     private function iterate(array $files, ?int $from, ?int $to, callable $cb): void
     {
-        $parser = new Gr2Parser();
         $lastTs = null;
         foreach ($files as $f) {
             if (!is_file($f['local_path'])) {
                 continue;
             }
-            $r = $parser->parse($f['local_path']);
+            $r = ParserFactory::for((string)$f['format'])['parser']->parse($f['local_path']);
             if ($r['corrupt']) {
                 continue;
             }
@@ -222,15 +227,15 @@ class AnalyticsService
                 $amp[$k] = 2 * hypot($re[$k], $im[$k]) / max(1e-9, $wsum);
             }
             // лог-биннинг: периоды 20 с .. длина окна
-            $tmin = 2 * self::CADENCE;
-            $tmax = $nRaw * self::CADENCE;
+            $tmin = 2 * $this->cadence;
+            $tmax = $nRaw * $this->cadence;
             $B = 500;
             if ($binned === null) {
                 $binned = array_fill(0, $B, null);
             }
             $gmax = max($amp) ?: 1e-9;
             for ($k = 1; $k <= $half; $k++) {
-                $period = $nRaw * self::CADENCE / $k;
+                $period = $nRaw * $this->cadence / $k;
                 if ($period < $tmin || $period > $tmax) {
                     continue;
                 }
@@ -248,7 +253,7 @@ class AnalyticsService
                 $cur = $amp[$k];
                 if ($cur > $pprev && $cur >= $amp[$k + 1]) {
                     $out['peaks'][] = ['k' => $k, 'ch' => $ci,
-                        'period_min' => round($nRaw * self::CADENCE / $k / 60, 2),
+                        'period_min' => round($nRaw * $this->cadence / $k / 60, 2),
                         'amp' => round($amp[$k] / $gmax, 4)];
                 }
                 $pprev = $cur;
@@ -281,7 +286,7 @@ class AnalyticsService
 
     public function anomalies(array $files, ?int $from, ?int $to, int $winMin, float $k): array
     {
-        $W = max(6, intdiv($winMin * 60, self::CADENCE)); // точек в окне
+        $W = max(6, intdiv($winMin * 60, $this->cadence)); // точек в окне
         $q1 = [];
         $q2 = [];
         $s1 = 0.0;
@@ -305,7 +310,7 @@ class AnalyticsService
                             if (abs($z) >= $k) {
                                 $last = $events ? $events[count($events) - 1] : null;
                                 if ($last !== null && $last['ch'] === $ch &&
-                                    $ts - $last['ts_to'] <= 3 * self::CADENCE) {
+                                    $ts - $last['ts_to'] <= 3 * $this->cadence) {
                                     $lastE = &$events[count($events) - 1];
                                     $lastE['ts_to'] = $ts;
                                     if (abs($z) > $lastE['max_z']) {
@@ -379,7 +384,7 @@ class AnalyticsService
         usort($intervals, fn($a, $b) => $a[0] <=> $b[0]);
         $merged = [];
         foreach ($intervals as $iv) {
-            if ($merged && $iv[0] <= end($merged)[1] + self::CADENCE * 2) {
+            if ($merged && $iv[0] <= end($merged)[1] + $this->cadence * 2) {
                 $last = &$merged[count($merged) - 1];
                 $last[1] = max($last[1], $iv[1]);
                 unset($last);
@@ -394,7 +399,7 @@ class AnalyticsService
                 $m = gmdate('Y-m', $cur);
                 $monthEnd = gmmktime(0, 0, 0, (int)substr($m, 5, 2) + 1, 1, (int)substr($m, 0, 4)) - 1;
                 $segEnd = min($iv[1], $monthEnd);
-                $expect[$m] = ($expect[$m] ?? 0) + intdiv($segEnd - $cur, self::CADENCE) + 1;
+                $expect[$m] = ($expect[$m] ?? 0) + intdiv($segEnd - $cur, $this->cadence) + 1;
                 $cur = $segEnd + 1;
             }
         }
@@ -405,7 +410,7 @@ class AnalyticsService
             $completeness[] = ['month' => $m, 'points' => $a['n'], 'expected' => $e,
                                'pct' => $e > 0 ? round(min(100, $a['n'] * 100 / $e), 1) : 0];
         }
-        $gaps = (new GapDetector(self::CADENCE))->detect($files);
+        $gaps = (new GapDetector($this->cadence))->detect($files);
         $hist = ['1' => 0, '2-6' => 0, '7-60' => 0, '61+' => 0];
         foreach ($gaps as $g) {
             if ($g['missing_points'] <= 1) {

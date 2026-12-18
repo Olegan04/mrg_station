@@ -2,7 +2,7 @@
 
 namespace App\Service;
 
-use App\Service\Parser\Gr2Parser;
+use App\Service\Parser\ParserFactory;
 use App\Service\Parser\TxtParser;
 use App\Repository\DataFileRepository;
 use App\Repository\StationRepository;
@@ -44,10 +44,9 @@ class SyncService
             $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
             if ($ext === 'txt' && preg_match('#^[0-9A-Fa-f]{16}\.txt$#i', basename($path))) {
                 $this->handleTxt($path, $entry);
-            } elseif ($ext === 'gr2') {
-                $this->handleData($path, $entry);
+            } elseif ($ext === 'gr1' || $ext === 'gr2') {
+                $this->handleData($path, $entry, $ext);
             }
-            // .gr1 сознательно не обрабатывается на этом этапе
         }
         foreach ($this->stats as $k => $v) {
             $this->log[] = "$k: $v";
@@ -116,7 +115,7 @@ class SyncService
         $this->stations->insertTelemetry($stationId, $now, $voltage, $temp, $gsm);
     }
 
-    private function handleData(string $path, array $entry): void
+    private function handleData(string $path, array $entry, string $format): void
     {
         $serial = '';
         if (preg_match('#^([0-9A-Fa-f]{16})_#', basename($path), $m)) {
@@ -147,7 +146,7 @@ class SyncService
                 'station_id' => $stationId,
                 'remote_path' => $path,
                 'local_path' => $local,
-                'format' => 'gr2',
+                'format' => $format,
                 'remote_mtime' => $entry['mtime'],
                 'size_bytes' => $entry['size'],
                 'ts_from' => null, 'ts_to' => null,
@@ -164,7 +163,7 @@ class SyncService
 
         if ($needParse) {
             try {
-                $r = (new Gr2Parser())->parse($local);
+                $r = ParserFactory::for($existing['format'])['parser']->parse($local);
             } catch (\Throwable $e) {
                 // любой неожиданно кривой файл помечаем битым, синхронизацию не роняем
                 $r = ['serial' => '', 'records' => [], 'corrupt' => true,

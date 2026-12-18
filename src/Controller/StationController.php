@@ -4,6 +4,7 @@ namespace App\Controller;
 
 use App\Repository\StationRepository;
 use App\Service\GapDetector;
+use App\Service\Parser\ParserFactory;
 use App\Service\Parser\RuTranslator;
 
 class StationController
@@ -112,7 +113,9 @@ class StationController
         }
 
         $files = $this->stations->filesOf((int)$station['id']);
-        $gaps = (new GapDetector(10))->detect($files);
+        // шаг для поиска пропусков — по формату первого файла (gr1=1с, gr2=10с)
+        $cadence = $files ? ParserFactory::for(strtolower((string)$files[0]['format']))['cadence'] : 10;
+        $gaps = (new GapDetector($cadence))->detect($files);
 
         $this->render('station', [
             'station' => $station,
