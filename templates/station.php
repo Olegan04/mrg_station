@@ -33,9 +33,10 @@
     <button class="btn btn-sm active" data-h="48" type="button">2 суток</button>
     <button class="btn btn-sm" data-h="168" type="button">неделя</button>
     <button class="btn btn-sm" data-h="720" type="button">месяц</button>
+    <label class="chk"><input type="checkbox" id="fillToggle"> восстановить пропуски</label>
   </div>
   <canvas id="chart" width="1000" height="280"></canvas>
-  <p class="hint">Каналы CH1/CH2 — сырые значения; прореживание до 800 точек (усреднение); время UTC. Пробелы на линии — пропуски данных.</p>
+  <p class="hint">Каналы CH1/CH2 — сырые значения; прореживание до 800 точек (усреднение); время UTC. Пробелы на линии — пропуски данных; чекбокс включает линейную интерполяцию дыр до <?= $maxGap ?> точек (<?= round($maxGap * $cadence / 60, 1) ?> мин).</p>
 </section>
 <section class="panel">
   <h2>Выгрузка CSV</h2>
@@ -50,9 +51,11 @@
         <option value="msk">МСК (+3)</option>
       </select>
     </label>
+    <label class="chk"><input type="checkbox" name="fill" value="1"> восстановить пропуски</label>
+    <label>макс. пропуск, точек <input type="number" name="max_gap" min="1" max="1000" value="<?= $maxGap ?>" style="width:70px"></label>
     <button class="btn" type="submit">⬇ Скачать CSV</button>
     <a class="btn btn-ghost btn-sm" href="/station/<?= $station['serial'] ?>/export">все данные</a>
-    <p class="hint">Время указывать не обязательно: без него «с» — начало дня (00:00), «по» — конец дня (23:59:59). Примеры: один день с 07:00 до 12:00; с 12:00 одного дня по 16:00 другого. Время — в выбранном часовом поясе. Формат: <code>datetime;ch1;ch2</code>, разделитель «;», UTF-8 (BOM для Excel).</p>
+    <p class="hint">Время указывать не обязательно: без него «с» — начало дня (00:00), «по» — конец дня (23:59:59). Примеры: один день с 07:00 до 12:00; с 12:00 одного дня по 16:00 другого. Время — в выбранном часовом поясе. Формат: <code>datetime;ch1;ch2;gap_flag</code> (gap_flag=1 у восстановленных точек), разделитель «;», UTF-8 (BOM для Excel).</p>
   </form>
 </section>
 <?php endif; ?>
@@ -90,11 +93,13 @@
     <p class="muted">
       Файлов: <?= count($files) ?>
       <?php if ($gaps): ?> · пропусков: <b><?= count($gaps) ?></b>
-        (<?= array_sum(array_column($gaps, 'missing_points')) ?> точек)<?php endif; ?>
+        (<?= array_sum(array_column($gaps, 'missing_points')) ?> точек) ·
+        восстановимо при пороге <?= $maxGap ?> точек: <b><?= $fillableCount ?></b>
+        (<?= $fillablePoints ?> точек)<?php endif; ?>
     </p>
     <?php if ($gaps): ?>
       <details class="params-section">
-        <summary>Пропуски (шаг 10 с)</summary>
+        <summary>Пропуски (шаг <?= $cadence ?> с)</summary>
         <table>
           <tr><th>С (UTC)</th><th>По (UTC)</th><th>Точек нет</th><th>Тип</th></tr>
           <?php foreach ($gaps as $g): ?>
@@ -187,7 +192,10 @@
   }
 
   function load(hours) {
-    fetch('/station/' + SERIAL + '/data.json?last=' + hours)
+    var fill = document.getElementById('fillToggle');
+    var url = '/station/' + SERIAL + '/data.json?last=' + hours +
+      (fill && fill.checked ? '&fill=1' : '');
+    fetch(url)
       .then(function (r) { return r.json(); })
       .then(draw)
       .catch(function () {
@@ -204,6 +212,13 @@
       load(b.dataset.h);
     });
   });
+  var fillToggle = document.getElementById('fillToggle');
+  if (fillToggle) {
+    fillToggle.addEventListener('change', function () {
+      var active = document.querySelector('.chart-btns button.active');
+      load(active ? active.dataset.h : 48);
+    });
+  }
   load(48);
 })();
 

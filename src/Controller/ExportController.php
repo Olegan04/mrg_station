@@ -36,6 +36,8 @@ class ExportController
         if (!isset(self::TZ[$tzKey])) {
             $tzKey = 'utc';
         }
+        $fill = filter_var($_GET['fill'] ?? '0', FILTER_VALIDATE_BOOLEAN);
+        $maxGap = min(1000, max(1, (int)($_GET['max_gap'] ?? CsvExporter::DEFAULT_MAX_GAP)));
 
         $files = $this->stations->filesOf((int)$station['id'], $from, $to);
         if (!$files) {
@@ -43,10 +45,11 @@ class ExportController
             echo 'Нет данных за выбранный период';
             return;
         }
-        $name = sprintf('%s_%s_%s%s.csv', $serial,
+        $name = sprintf('%s_%s_%s%s%s.csv', $serial,
             $from !== null ? gmdate('Ymd_Hi', $from) : 'start',
             $to !== null ? gmdate('Ymd_Hi', $to) : 'now',
-            $tzKey !== 'utc' ? '_' . $tzKey : '');
-        (new CsvExporter())->download($files, $from, $to, $name, self::TZ[$tzKey]);
+            $tzKey !== 'utc' ? '_' . $tzKey : '',
+            $fill ? '_filled' : '');
+        (new CsvExporter())->download($files, $from, $to, $name, self::TZ[$tzKey], $fill, $maxGap);
     }
 }
