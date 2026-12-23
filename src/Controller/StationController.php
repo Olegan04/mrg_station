@@ -7,6 +7,7 @@ use App\Service\CsvExporter;
 use App\Service\GapDetector;
 use App\Service\Parser\ParserFactory;
 use App\Service\Parser\RuTranslator;
+use App\Service\RegionSummary;
 
 class StationController
 {
@@ -75,10 +76,24 @@ class StationController
         }
         unset($r);
         usort($rows, fn($a, $b) => strcasecmp($a['title'], $b['title']));
+        // сводка считается из метаданных файлов (без парсинга): пропуски,
+        // оценка полноты последнего месяца и полнота региона по месяцам
+        $summary = [];
+        $stationsFiles = [];
+        foreach ($rows as $r) {
+            $files = $this->stations->filesOf((int)$r['id']);
+            $cadence = $files
+                ? ((int)$files[0]['cadence'] ?: ParserFactory::for(strtolower((string)$files[0]['format']))['cadence'])
+                : 10;
+            $summary[$r['serial']] = RegionSummary::forStation($files, $cadence);
+            $stationsFiles[] = ['files' => $files, 'cadence' => $cadence];
+        }
         $this->render('region', [
             'regionTitle' => $this->regionTitle($code),
             'regionCode' => $code,
             'rows' => $rows,
+            'summary' => $summary,
+            'months' => RegionSummary::monthly($stationsFiles),
         ], $this->regionTitle($code), [$this->regionTitle($code) => null]);
     }
 

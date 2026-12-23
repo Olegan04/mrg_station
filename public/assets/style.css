@@ -89,7 +89,7 @@ a.card:hover { box-shadow: 0 4px 14px rgba(20,40,80,.18); transform: translateY(
 .chk input { accent-color: #1e3a5f; }
 
 /* --- график --- */
-#chart { width: 100%; height: auto; background: #fff; border: 1px solid #e3e8ef; border-radius: 6px; }
+#chart, #regionChart { width: 100%; height: auto; background: #fff; border: 1px solid #e3e8ef; border-radius: 6px; }
 .chart-btns { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
 .chart-btns .btn.active { background: #2b5285; }
 
