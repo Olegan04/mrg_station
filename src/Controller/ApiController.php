@@ -82,6 +82,20 @@ class ApiController
         $svc->setCadence($cadence);
         $result = $svc->get($kind, $stationFiles, $params,
             fn() => $this->qualityExtras($sid));
+        // файлы за период выбраны, но точек нет: почти всегда не читается
+        // зеркало на этой машине — сообщаем причину, а не «нет данных»
+        if ($kind === 'stats' && isset($result['summary']) && (int)$result['summary']['n'] === 0 && $stationFiles) {
+            $missing = 0;
+            foreach ($stationFiles as $f) {
+                if (!is_file($f['local_path'])) {
+                    $missing++;
+                }
+            }
+            $result = ['error' => 'За период файлов: ' . count($stationFiles) . ', не читается с диска: ' . $missing .
+                ($missing > 0
+                    ? ' — зеркало данных неполное на этой машине, проверьте синк (bin/diag.php).'
+                    : ' — точки файлов вне периода после нормализации времени (bin/diag.php).')];
+        }
         if (isset($result['error'])) {
             http_response_code(400);
         }
