@@ -98,10 +98,11 @@ class CsvExporter
         $off = $tzOffset;
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF"); // BOM для Excel
-        fputcsv($out, ['datetime', 'ch1', 'ch2', 'gap_flag'], ';');
+        fputcsv($out, ['Дата', 'Время', 'ch1', 'ch2', 'gap_flag'], ';');
         $this->stream($files, $from, $to, function (array $row) use ($out, $off) {
             fputcsv($out, [
-                gmdate('Y-m-d H:i:s', $row[0] + $off),
+                gmdate('Y-m-d', $row[0] + $off),
+                gmdate('H:i:s', $row[0] + $off),
                 $row[1],
                 $row[2],
                 $row[3],

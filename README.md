@@ -56,7 +56,7 @@ docker compose logs -f sync
 - **/station/{SERIAL}** — описание станции из `<SERIAL>.txt`
   (перевод на русский, оригиналы ключей рядом), файлы, пропуски
   (между файлами и внутри файлов) со сводкой восстановимых;
-- **/station/{SERIAL}/export** — CSV: `datetime;ch1;ch2;gap_flag`, параметры
+- **/station/{SERIAL}/export** — CSV: `Дата;Время;ch1;ch2;gap_flag`, параметры
   `from`, `from_time`, `to`, `to_time` (YYYY-MM-DD и HH:MM, можно частично),
   `tz=utc|msk`, `fill=1` — восстановить пропуски линейной интерполяцией
   (дыры длиннее `max_gap` точек не заполняются; по умолчанию 60 точек

@@ -30,7 +30,7 @@
     <label>макс. пропуск, точек <input type="number" name="max_gap" min="1" max="1000" value="<?= $maxGap ?>" style="width:70px"></label>
     <button class="btn" type="submit">⬇ Скачать CSV</button>
     <a class="btn btn-ghost btn-sm js-export" href="/station/<?= $station['serial'] ?>/export">все данные</a>
-    <p class="hint">Время указывать не обязательно: без него «с» — начало дня (00:00), «по» — конец дня (23:59:59). Примеры: один день с 07:00 до 12:00; с 12:00 одного дня по 16:00 другого. Время — в выбранном часовом поясе. Формат: <code>datetime;ch1;ch2;gap_flag</code> (gap_flag=1 у восстановленных точек), разделитель «;», UTF-8 (BOM для Excel).</p>
+    <p class="hint">Время указывать не обязательно: без него «с» — начало дня (00:00), «по» — конец дня (23:59:59). Примеры: один день с 07:00 до 12:00; с 12:00 одного дня по 16:00 другого. Время — в выбранном часовом поясе. Формат: <code>Дата;Время;ch1;ch2;gap_flag</code> (gap_flag=1 у восстановленных точек), разделитель «;», UTF-8 (BOM для Excel).</p>
   </form>
 </section>
 
