@@ -78,13 +78,14 @@ class ConnectionFactory
         if (!in_array('cadence', $names, true)) {
             $pdo->exec('ALTER TABLE data_files ADD COLUMN cadence INTEGER NOT NULL DEFAULT 0');
         }
-        // v2: нормализация времени учитывает формат имени (YYMMDD/DDMMYY),
-        // шаг берётся из данных — ранее разобранные файлы нужно перечитать
+        // v2: формат имени (YYMMDD/DDMMYY) и шаг из данных;
+        // v3: опора выбора формата — remote_mtime (устойчиво к сброшенным RTC).
+        // Ранее разобранные файлы нужно перечитать с новой нормализацией.
         $ver = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
-        if ($ver < 2) {
+        if ($ver < 3) {
             $pdo->exec('UPDATE data_files SET ts_from = NULL, ts_to = NULL, record_count = 0, cadence = 0
                         WHERE is_corrupt = 0');
-            $pdo->exec('PRAGMA user_version = 2');
+            $pdo->exec('PRAGMA user_version = 3');
         }
     }
 }

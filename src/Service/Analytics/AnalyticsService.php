@@ -83,7 +83,8 @@ class AnalyticsService
             if (!is_file($f['local_path'])) {
                 continue;
             }
-            $r = ParserFactory::for((string)$f['format'])['parser']->parse($f['local_path']);
+            $r = ParserFactory::for((string)$f['format'])['parser']
+                ->parse($f['local_path'], isset($f['remote_mtime']) ? (string)$f['remote_mtime'] : null);
             if ($r['corrupt']) {
                 continue;
             }

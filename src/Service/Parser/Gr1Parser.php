@@ -15,7 +15,7 @@ class Gr1Parser implements ParserInterface
     private const HEADER = 16;
     private const REC = 8;
 
-    public function parse(string $path): array
+    public function parse(string $path, ?string $remoteMtime = null): array
     {
         $d = @file_get_contents($path);
         if ($d === false || strlen($d) < self::HEADER) {
@@ -34,7 +34,7 @@ class Gr1Parser implements ParserInterface
 
         // Сдвиг времени: из имени файла (…_YYMMDD_HHMMSS.gr1) минус первая запись
         $rawFirst = unpack('V', substr($d, self::HEADER, 4))[1];
-        $offset = TimeNormalizer::offsetForFile(basename($path), $rawFirst);
+        $offset = TimeNormalizer::offsetForFile(basename($path), $rawFirst, $remoteMtime);
 
         $records = [];
         $n = intdiv(strlen($d) - self::HEADER, self::REC);

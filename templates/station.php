@@ -83,6 +83,10 @@
         восстановимо при пороге <?= $maxGap ?> точек: <b><?= $fillableCount ?></b>
         (<?= $fillablePoints ?> точек)<?php endif; ?>
     </p>
+    <?php if ($unparsed): ?>
+      <p class="note">Идёт перечитывание <?= (int)$unparsed ?> файлов синхронизатором (обновление нормализации времени):
+        границы данных и выгрузка CSV обновятся после завершения синка.</p>
+    <?php endif; ?>
     <?php if ($gaps): ?>
       <details class="params-section">
         <summary>Пропуски (шаг <?= $cadence ?> с)</summary>

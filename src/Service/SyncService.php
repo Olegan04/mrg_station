@@ -163,7 +163,8 @@ class SyncService
 
         if ($needParse) {
             try {
-                $r = ParserFactory::for($existing['format'])['parser']->parse($local);
+                $r = ParserFactory::for($existing['format'])['parser']
+                    ->parse($local, isset($entry['mtime']) ? (string)$entry['mtime'] : null);
             } catch (\Throwable $e) {
                 // любой неожиданно кривой файл помечаем битым, синхронизацию не роняем
                 $r = ['serial' => '', 'records' => [], 'corrupt' => true,

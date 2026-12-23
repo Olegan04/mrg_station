@@ -133,6 +133,7 @@ class StationController
             'maxGap'  => $maxGap,
             'fillableCount' => count($fillable),
             'fillablePoints' => $fillablePoints,
+            'unparsed' => $this->stations->countUnparsed((int)$station['id']),
             'from'    => $station['first_data_at'],
             'to'      => $station['last_data_at'],
         ], $station['title'], [

@@ -48,6 +48,13 @@ class ExportController
 
         $files = $this->stations->filesOf((int)$station['id'], $from, $to);
         if (!$files) {
+            // после миграции нормализации времени ts файлов сброшены до перечитывания
+            // синком: строки есть, но в период не попадают — это не «нет данных»
+            if ($this->stations->countUnparsed((int)$station['id']) > 0) {
+                http_response_code(503);
+                echo 'Данные станции ещё перечитываются синхронизатором. Повторите после завершения синка (docker compose logs -f sync).';
+                return;
+            }
             http_response_code(404);
             echo 'Нет данных за выбранный период';
             return;

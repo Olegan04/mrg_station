@@ -142,4 +142,15 @@ class StationRepository
         $st->execute($args);
         return $st->fetchAll();
     }
+
+    /** Файлы станции, ожидающие перечитывания синком (ts сброшены миграцией). */
+    public function countUnparsed(int $stationId): int
+    {
+        $st = $this->db->prepare(
+            'SELECT COUNT(*) FROM data_files
+             WHERE station_id = ? AND is_corrupt = 0 AND ts_from IS NULL'
+        );
+        $st->execute([$stationId]);
+        return (int)$st->fetchColumn();
+    }
 }

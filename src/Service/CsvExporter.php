@@ -50,7 +50,7 @@ class CsvExporter
                 continue;
             }
             $fmt = ParserFactory::for((string)$f['format']);
-            $r = $fmt['parser']->parse($f['local_path']);
+            $r = $fmt['parser']->parse($f['local_path'], isset($f['remote_mtime']) ? (string)$f['remote_mtime'] : null);
             if ($r['corrupt']) {
                 continue;
             }
