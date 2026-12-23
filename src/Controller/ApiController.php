@@ -66,6 +66,13 @@ class ApiController
         $sid = (int)$st['id'];
         $stationFiles = $this->stations->filesOf($sid, $kind === 'quality' ? null : $from,
             $kind === 'quality' ? null : $to);
+        if (!$stationFiles && $this->stations->countUnparsed($sid) > 0) {
+            // окно перечитывания: пустой отчёт из null выглядел бы как
+            // «аналитика не работает» — сообщаем состояние явно
+            http_response_code(503);
+            echo json_encode(['error' => 'Данные станции ещё перечитываются синхронизатором — повторите после завершения синка.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
         // шаг ряда — фактический из БД, иначе шаг формата (gr1 = 1 с, gr2 = 10 с)
         $fmt = $stationFiles ? strtolower((string)$stationFiles[0]['format']) : 'gr2';
         $cadence = ParserFactory::for($fmt)['cadence'];

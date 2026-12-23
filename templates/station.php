@@ -233,6 +233,10 @@
       return;
     }
     if (kind === 'stats') {
+      if (!d.summary || d.summary.n === 0) {
+        result.innerHTML = '<p class="empty">Нет данных за выбранный период.</p>';
+        return;
+      }
       var info = document.createElement('p');
       info.className = 'muted';
       info.textContent = 'Итог за период: CH1 ' + d.summary.mean1 + ' ± ' + d.summary.std1 +
