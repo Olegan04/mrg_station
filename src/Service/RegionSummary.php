@@ -42,20 +42,51 @@ class RegionSummary
     }
 
     /**
-     * Полнота станции по календарным месяцам, последние $months включая текущий
-     * (текущий месяц считается до $now, а не до конца месяца).
-     * @return array<int, float|null> хронологически; null — в месяце нет покрытия файлов
+     * Полнота станции по корзинам времени покрытия региона (годы или месяцы):
+     * окно строится от данных, а не от сегодня — иначе у замороженных парков
+     * timeline пустой.
+     * @param array[] $buckets список ['start' => int, 'end' => int]
+     * @return array<int, float|null> по корзинам; null — в корзине нет покрытия файлов
      */
-    public static function coverage(array $files, int $cadence, int $now, int $months = 12): array
+    public static function coverage(array $files, int $cadence, array $buckets): array
     {
         $out = [];
-        $y = (int)gmdate('Y', $now);
-        $m = (int)gmdate('n', $now);
-        for ($k = 0; $k < $months; $k++) {
-            $start = gmmktime(0, 0, 0, $m, 1, $y);
-            $end = min(gmmktime(0, 0, 0, $m + 1, 1, $y) - 1, $now);
-            [$exp, $act] = self::window($files, $start, $end, $cadence);
+        foreach ($buckets as $b) {
+            [$exp, $act] = self::window($files, $b['start'], $b['end'], $cadence);
             $out[] = $exp > 0 ? round(min(100, $act * 100 / $exp), 1) : null;
+        }
+        return $out;
+    }
+
+    /**
+     * Корзины timeline по покрытию региона: годы, если данные старше двух лет,
+     * иначе последние 12 месяцев покрытия. Последняя корзина обрезается по $anchor.
+     * @return array[] список ['label' => string, 'start' => int, 'end' => int]
+     */
+    public static function buckets(int $floor, int $anchor): array
+    {
+        if ($anchor <= 0 || $floor <= 0 || $anchor < $floor) {
+            return [];
+        }
+        $out = [];
+        if ($anchor - $floor > 2 * 365 * 86400) {
+            for ($y = (int)gmdate('Y', $floor); $y <= (int)gmdate('Y', $anchor); $y++) {
+                $out[] = ['label' => (string)$y,
+                          'start' => gmmktime(0, 0, 0, 1, 1, $y),
+                          'end' => min(gmmktime(0, 0, 0, 1, 1, $y + 1) - 1, $anchor)];
+            }
+            return $out;
+        }
+        $y = (int)gmdate('Y', $anchor);
+        $m = (int)gmdate('n', $anchor);
+        for ($k = 0; $k < 12; $k++) {
+            $start = gmmktime(0, 0, 0, $m, 1, $y);
+            if ($start < $floor) {
+                break;
+            }
+            $out[] = ['label' => gmdate('y-m', $start),
+                      'start' => $start,
+                      'end' => min(gmmktime(0, 0, 0, $m + 1, 1, $y) - 1, $anchor)];
             $m--;
             if ($m === 0) {
                 $m = 12;

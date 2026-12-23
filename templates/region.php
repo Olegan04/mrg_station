@@ -50,27 +50,30 @@
         </tr>
       <?php endforeach; ?>
     </table>
-    <p><b>Покрытие по месяцам</b> (последние 12, включая текущий):</p>
+    <?php if ($buckets): ?>
+    <p><b>Покрытие по времени</b> (<?= strlen($buckets[0]['label']) === 4 ? 'годы' : 'месяцы' ?> покрытия региона):</p>
     <div class="tbl-wrap">
       <table class="tl">
-        <tr><th>Станция</th><?php foreach ($tlMonths as $ym): ?><th><?= substr($ym, 2) ?></th><?php endforeach; ?></tr>
+        <tr><th>Станция</th><?php foreach ($buckets as $b): ?><th><?= htmlspecialchars($b['label']) ?></th><?php endforeach; ?></tr>
         <?php foreach ($rows as $r): ?>
           <tr>
             <td><a href="/station/<?= $r['serial'] ?>"><?= htmlspecialchars($r['title']) ?></a></td>
             <?php foreach ($coverage[$r['serial']] as $i => $pct): ?>
               <?php if ($pct === null): ?>
-                <td class="cell" style="background:#f2f5f9;color:#9ab" title="<?= $tlMonths[$i] ?>: нет данных">·</td>
+                <td class="cell" style="background:#f2f5f9;color:#9ab" title="<?= htmlspecialchars($buckets[$i]['label']) ?>: нет данных">·</td>
               <?php else: ?>
                 <td class="cell" style="background:rgba(30,58,95,<?= round(0.15 + 0.85 * $pct / 100, 2) ?>);color:<?= $pct >= 50 ? '#fff' : '#1e3a5f' ?>"
-                    title="<?= $tlMonths[$i] ?>: <?= $pct ?>%"><?= (int)round($pct) ?></td>
+                    title="<?= htmlspecialchars($buckets[$i]['label']) ?>: <?= $pct ?>%"><?= (int)round($pct) ?></td>
               <?php endif; ?>
             <?php endforeach; ?>
           </tr>
         <?php endforeach; ?>
       </table>
     </div>
-    <p class="hint">Ячейка — полнота месяца, % (оценка): чем темнее, тем полнее; «·» — данных в месяце нет.
-      Клик по станции — её аналитика и графики.</p>
+    <?php endif; ?>
+    <p class="hint">Окно строится от покрытия региона, а не от сегодня: годы, если данные старше двух лет,
+      иначе последние 12 месяцев покрытия — поэтому видны и замороженные парки. Ячейка — полнота корзины, %
+      (оценка): чем темнее, тем полнее; «·» — данных в корзине нет. Клик по станции — её аналитика и графики.</p>
     <p><button class="btn" type="button" id="summaryClose">Закрыть</button></p>
   </div>
 </div>

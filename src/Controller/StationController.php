@@ -80,25 +80,31 @@ class StationController
         // полнота и пропуски последних 30 дней от сегодня, покрытие по месяцам
         $now = time();
         $summary = [];
-        $coverage = [];
+        $filesBySerial = [];
+        $floor = 0;
+        $anchor = 0;
         foreach ($rows as $r) {
             $files = $this->stations->filesOf((int)$r['id']);
             $cadence = $files
                 ? ((int)$files[0]['cadence'] ?: ParserFactory::for(strtolower((string)$files[0]['format']))['cadence'])
                 : 10;
             $summary[$r['serial']] = RegionSummary::forStation($files, $cadence, $now);
-            $coverage[$r['serial']] = RegionSummary::coverage($files, $cadence, $now);
-        }
-        $tlMonths = [];
-        $y = (int)gmdate('Y', $now);
-        $m = (int)gmdate('n', $now);
-        for ($k = 0; $k < 12; $k++) {
-            $tlMonths[] = gmdate('Y-m', gmmktime(0, 0, 0, $m, 1, $y));
-            $m--;
-            if ($m === 0) {
-                $m = 12;
-                $y--;
+            $filesBySerial[$r['serial']] = [$files, $cadence];
+            foreach ($files as $f) {
+                if ($f['ts_from'] !== null) {
+                    $floor = $floor === 0 ? (int)$f['ts_from'] : min($floor, (int)$f['ts_from']);
+                }
+                if ($f['ts_to'] !== null) {
+                    $anchor = max($anchor, (int)$f['ts_to']);
+                }
             }
+        }
+        // timeline от покрытия региона, а не от сегодня: у замороженных парков
+        // календарные месяцы «от сегодня» всегда пустые
+        $buckets = RegionSummary::buckets($floor, $anchor);
+        $coverage = [];
+        foreach ($filesBySerial as $serial => [$files, $cadence]) {
+            $coverage[$serial] = RegionSummary::coverage($files, $cadence, $buckets);
         }
         $this->render('region', [
             'regionTitle' => $this->regionTitle($code),
@@ -106,7 +112,7 @@ class StationController
             'rows' => $rows,
             'summary' => $summary,
             'coverage' => $coverage,
-            'tlMonths' => array_reverse($tlMonths),
+            'buckets' => $buckets,
         ], $this->regionTitle($code), [$this->regionTitle($code) => null]);
     }
 
