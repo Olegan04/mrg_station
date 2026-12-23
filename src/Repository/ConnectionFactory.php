@@ -58,6 +58,7 @@ class ConnectionFactory
             UNIQUE(remote_path)
         )');
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_files_station_time ON data_files(station_id, ts_from)');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_files_station_to ON data_files(station_id, ts_to)');
         // история телеметрии для отчёта о качестве данных
         $pdo->exec('CREATE TABLE IF NOT EXISTS telemetry_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

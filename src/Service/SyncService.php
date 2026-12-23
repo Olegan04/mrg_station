@@ -22,6 +22,8 @@ class SyncService
     private array $log = [];
     /** @var array{idFiles:int, newFiles:int, corrupt:int, txtFiles:int, downloaded:int} */
     private array $stats;
+    /** @var array<int,true> станции, чьи файлы тронуты в этом проходе */
+    private array $touched = [];
 
     public function __construct(DirectoryScanner $scanner, StationRepository $stations,
                                 DataFileRepository $files, string $mirrorDir)
@@ -47,6 +49,11 @@ class SyncService
             } elseif ($ext === 'gr1' || $ext === 'gr2') {
                 $this->handleData($path, $entry, $ext);
             }
+        }
+        // границы станций пересчитываем один раз за проход, а не после каждого
+        // файла: иначе MIN/MAX-подзапросы дают квадратичную стоимость на станцию
+        foreach (array_keys($this->touched) as $sid) {
+            $this->stations->touchDataRange($sid);
         }
         foreach ($this->stats as $k => $v) {
             $this->log[] = "$k: $v";
@@ -184,7 +191,7 @@ class SyncService
                 $this->stats['corrupt']++;
             }
         }
-        $this->stations->touchDataRange($stationId);
+        $this->touched[$stationId] = true;
     }
 
     private function download(string $path, string $local): bool
