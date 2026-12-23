@@ -16,9 +16,7 @@
           <span class="dead">данных ещё нет</span>
         <?php endif; ?>
       </div>
-      <?php if ($r['first_data_at']): ?>
-        <a class="btn btn-sm" href="/station/<?= $r['serial'] ?>/export">⬇ Скачать CSV (всё)</a>
-      <?php endif; ?>
+      <a class="btn btn-sm js-export" href="/station/<?= $r['serial'] ?>/export">⬇ Скачать CSV (всё)</a>
     </div>
   <?php endforeach; ?>
 </div>
