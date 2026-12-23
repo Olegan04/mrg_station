@@ -3,9 +3,9 @@
 namespace App\Service;
 
 /**
- * Сводка по региону из метаданных БД, без парсинга файлов: пропуски станции,
- * оценка полноты последних 30 дней покрытия и полнота по календарным месяцам
- * для графика региона.
+ * Операционная сводка по региону из метаданных БД, без парсинга файлов:
+ * свежесть данных станции, полнота и пропуски последних 30 дней (от сегодня),
+ * покрытие по календарным месяцам для timeline региона.
  *
  * Полнота здесь — оценка: ожидание считается из объединения интервалов файлов,
  * фактические точки внутри файла распределяются пропорционально перекрытию
@@ -14,60 +14,48 @@ namespace App\Service;
  */
 class RegionSummary
 {
-    /** @return array{gaps:int, gap_points:int, completeness:float|null} */
-    public static function forStation(array $files, int $cadence): array
+    /**
+     * @return array{last:int|null, days_ago:int|null, pct30:float|null, gaps30:int, gap_points30:int}
+     * pct30 = null, пока границы файлов не перечитаны синком (ts = NULL).
+     */
+    public static function forStation(array $files, int $cadence, int $now): array
     {
+        $from30 = $now - 30 * 86400;
         $gaps = (new GapDetector($cadence))->detect($files);
+        $g30 = array_values(array_filter($gaps, fn($g) => $g['to'] >= $from30 && $g['from'] <= $now));
         $last = null;
         foreach ($files as $f) {
             if ($f['ts_to'] !== null) {
                 $last = max($last ?? 0, (int)$f['ts_to']);
             }
         }
-        $pct = null;
+        $pct30 = null;
         if ($last !== null) {
-            [$exp, $act] = self::window($files, $last - 30 * 86400, $last, $cadence);
-            $pct = $exp > 0 ? round(min(100, $act * 100 / $exp), 1) : null;
+            [$exp, $act] = self::window($files, $from30, $now, $cadence);
+            $pct30 = $exp > 0 ? round(min(100, $act * 100 / $exp), 1) : 0.0;
         }
-        return ['gaps' => count($gaps),
-                'gap_points' => array_sum(array_column($gaps, 'missing_points')),
-                'completeness' => $pct];
+        return ['last' => $last,
+                'days_ago' => $last !== null ? (int)floor(($now - $last) / 86400) : null,
+                'pct30' => $pct30,
+                'gaps30' => count($g30),
+                'gap_points30' => array_sum(array_column($g30, 'missing_points'))];
     }
 
     /**
-     * Полнота региона по календарным месяцам, последние $months от месяца
-     * самых свежих данных региона.
-     * @param array[] $stations список ['files' => array[], 'cadence' => int]
-     * @return array[] список ['month' => 'Y-m', 'pct' => float|null] хронологически
+     * Полнота станции по календарным месяцам, последние $months включая текущий
+     * (текущий месяц считается до $now, а не до конца месяца).
+     * @return array<int, float|null> хронологически; null — в месяце нет покрытия файлов
      */
-    public static function monthly(array $stations, int $months = 12): array
+    public static function coverage(array $files, int $cadence, int $now, int $months = 12): array
     {
-        $anchor = 0;
-        foreach ($stations as $s) {
-            foreach ($s['files'] as $f) {
-                if ($f['ts_to'] !== null) {
-                    $anchor = max($anchor, (int)$f['ts_to']);
-                }
-            }
-        }
-        if ($anchor === 0) {
-            return [];
-        }
         $out = [];
-        $y = (int)gmdate('Y', $anchor);
-        $m = (int)gmdate('n', $anchor);
+        $y = (int)gmdate('Y', $now);
+        $m = (int)gmdate('n', $now);
         for ($k = 0; $k < $months; $k++) {
             $start = gmmktime(0, 0, 0, $m, 1, $y);
-            $end = gmmktime(0, 0, 0, $m + 1, 1, $y) - 1;
-            $exp = 0;
-            $act = 0.0;
-            foreach ($stations as $s) {
-                [$e, $a] = self::window($s['files'], $start, $end, $s['cadence']);
-                $exp += $e;
-                $act += $a;
-            }
-            $out[] = ['month' => gmdate('Y-m', $start),
-                      'pct' => $exp > 0 ? round(min(100, $act * 100 / $exp), 1) : null];
+            $end = min(gmmktime(0, 0, 0, $m + 1, 1, $y) - 1, $now);
+            [$exp, $act] = self::window($files, $start, $end, $cadence);
+            $out[] = $exp > 0 ? round(min(100, $act * 100 / $exp), 1) : null;
             $m--;
             if ($m === 0) {
                 $m = 12;

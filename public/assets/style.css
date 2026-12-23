@@ -89,7 +89,7 @@ a.card:hover { box-shadow: 0 4px 14px rgba(20,40,80,.18); transform: translateY(
 .chk input { accent-color: #1e3a5f; }
 
 /* --- график --- */
-#chart, #regionChart { width: 100%; height: auto; background: #fff; border: 1px solid #e3e8ef; border-radius: 6px; }
+#chart { width: 100%; height: auto; background: #fff; border: 1px solid #e3e8ef; border-radius: 6px; }
 .chart-btns { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
 .chart-btns .btn.active { background: #2b5285; }
 
@@ -118,6 +118,9 @@ a.card:hover { box-shadow: 0 4px 14px rgba(20,40,80,.18); transform: translateY(
 .modal-wide { max-width: 960px; text-align: left; max-height: 85vh; overflow: auto; }
 .modal-wide h2 { margin: 0 0 12px; }
 .modal-wide table { margin: 10px 0; }
+.tbl-wrap { overflow-x: auto; }
+.tl td, .tl th { padding: 4px 6px; font-size: .78rem; }
+.tl td.cell { text-align: center; min-width: 34px; }
 
 /* --- таблицы --- */
 table { border-collapse: collapse; width: 100%; background: #fff; }

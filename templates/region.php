@@ -32,27 +32,45 @@
 <div class="modal-backdrop" id="summaryModal" hidden>
   <div class="modal modal-wide" role="dialog" aria-modal="true">
     <h2>Сводка по региону</h2>
-    <?php if ($months): ?>
-      <canvas id="regionChart" width="1000" height="220"></canvas>
-      <p class="hint">Полнота региона по месяцам, % — оценка по метаданным файлов: ожидание из покрытия файлов,
-        точки внутри файла пропорционально перекрытию месяца. Точная полнота по сырым точкам — в аналитике станции.</p>
-    <?php else: ?>
-      <p class="note">Границы файлов ещё перечитываются синхронизатором — график полноты появится после завершения синка.</p>
+    <p class="hint">Операционная картина региона: свежесть данных, полнота и пропуски последних 30 дней (от сегодня),
+      покрытие по месяцам за год. Полнота — оценка по метаданным файлов; точная — в аналитике станции.</p>
+    <?php if (!array_filter(array_column($summary, 'last'))): ?>
+      <p class="note">Границы файлов ещё перечитываются синхронизатором — сводка заполнится после завершения синка.</p>
     <?php endif; ?>
     <table>
-      <tr><th>Станция</th><th>Период данных (UTC)</th><th>Файлов</th><th>Пропусков (точек)</th><th>Полнота посл. месяца, %</th><th>Статус</th></tr>
+      <tr><th>Станция</th><th>Последние данные (UTC)</th><th>Дней назад</th><th>Полнота 30 дней, %</th><th>Пропусков 30 дней (точек)</th><th>Статус</th></tr>
       <?php foreach ($rows as $r): $s = $summary[$r['serial']]; ?>
         <tr>
           <td><a href="/station/<?= $r['serial'] ?>"><?= htmlspecialchars($r['title']) ?></a></td>
-          <td><?= $r['first_data_at'] ? gmdate('d.m.Y', $r['first_data_at']) . ' — ' . gmdate('d.m.Y', $r['last_data_at']) : '—' ?></td>
-          <td><?= (int)$r['file_count'] ?></td>
-          <td><?= $s['gaps'] ?> (<?= $s['gap_points'] ?>)</td>
-          <td><?= $s['completeness'] ?? '—' ?></td>
+          <td><?= $s['last'] !== null ? gmdate('d.m.Y H:i', $s['last']) : '—' ?></td>
+          <td><?= $s['days_ago'] ?? '—' ?></td>
+          <td><?= $s['pct30'] === null ? '—' : ($s['pct30'] == 0 ? '0 · нет свежих данных' : $s['pct30']) ?></td>
+          <td><?= $s['gaps30'] ?> (<?= $s['gap_points30'] ?>)</td>
           <td><?= $r['is_live'] ? '<span class="live">● живая</span>' : '<span class="dead">○ нет обновлений</span>' ?></td>
         </tr>
       <?php endforeach; ?>
     </table>
-    <p class="hint">«Полнота посл. месяца» — последние 30 дней покрытия станции. Клик по станции — её аналитика и графики.</p>
+    <p><b>Покрытие по месяцам</b> (последние 12, включая текущий):</p>
+    <div class="tbl-wrap">
+      <table class="tl">
+        <tr><th>Станция</th><?php foreach ($tlMonths as $ym): ?><th><?= substr($ym, 2) ?></th><?php endforeach; ?></tr>
+        <?php foreach ($rows as $r): ?>
+          <tr>
+            <td><a href="/station/<?= $r['serial'] ?>"><?= htmlspecialchars($r['title']) ?></a></td>
+            <?php foreach ($coverage[$r['serial']] as $i => $pct): ?>
+              <?php if ($pct === null): ?>
+                <td class="cell" style="background:#f2f5f9;color:#9ab" title="<?= $tlMonths[$i] ?>: нет данных">·</td>
+              <?php else: ?>
+                <td class="cell" style="background:rgba(30,58,95,<?= round(0.15 + 0.85 * $pct / 100, 2) ?>);color:<?= $pct >= 50 ? '#fff' : '#1e3a5f' ?>"
+                    title="<?= $tlMonths[$i] ?>: <?= $pct ?>%"><?= (int)round($pct) ?></td>
+              <?php endif; ?>
+            <?php endforeach; ?>
+          </tr>
+        <?php endforeach; ?>
+      </table>
+    </div>
+    <p class="hint">Ячейка — полнота месяца, % (оценка): чем темнее, тем полнее; «·» — данных в месяце нет.
+      Клик по станции — её аналитика и графики.</p>
     <p><button class="btn" type="button" id="summaryClose">Закрыть</button></p>
   </div>
 </div>
@@ -62,36 +80,7 @@
   var open = document.getElementById('summaryOpen');
   if (!modal || !open) return;
   function hide() { modal.hidden = true; }
-  var drawn = false;
-  function draw() {
-    if (drawn) return;
-    var months = <?= json_encode($months) ?>;
-    var cv = document.getElementById('regionChart');
-    if (!cv || !months.length) return;
-    drawn = true;
-    var c = cv.getContext('2d');
-    var W = cv.width, H = cv.height, p = 40;
-    c.font = '12px Segoe UI, sans-serif';
-    c.strokeStyle = '#e3e8ef'; c.fillStyle = '#789';
-    for (var g = 0; g <= 4; g++) {
-      var py = H - p - (H - 2 * p) * g / 4;
-      c.beginPath(); c.moveTo(p, py); c.lineTo(W - p, py); c.stroke();
-      c.fillText(String(g * 25), 8, py + 4);
-    }
-    var n = months.length;
-    var bw = (W - 2 * p) / n;
-    months.forEach(function (m, i) {
-      var x = p + i * bw;
-      if (m.pct !== null) {
-        var h = (H - 2 * p) * m.pct / 100;
-        c.fillStyle = '#1e3a5f';
-        c.fillRect(x + bw * 0.15, H - p - h, bw * 0.7, h);
-      }
-      c.fillStyle = '#789';
-      c.fillText(m.month.slice(2), x + bw * 0.15, H - 12);
-    });
-  }
-  open.addEventListener('click', function () { modal.hidden = false; draw(); });
+  open.addEventListener('click', function () { modal.hidden = false; });
   document.getElementById('summaryClose').addEventListener('click', hide);
   modal.addEventListener('click', function (e) { if (e.target === modal) hide(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hide(); });

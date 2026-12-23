@@ -76,24 +76,37 @@ class StationController
         }
         unset($r);
         usort($rows, fn($a, $b) => strcasecmp($a['title'], $b['title']));
-        // сводка считается из метаданных файлов (без парсинга): пропуски,
-        // оценка полноты последнего месяца и полнота региона по месяцам
+        // операционная сводка из метаданных файлов (без парсинга): свежесть,
+        // полнота и пропуски последних 30 дней от сегодня, покрытие по месяцам
+        $now = time();
         $summary = [];
-        $stationsFiles = [];
+        $coverage = [];
         foreach ($rows as $r) {
             $files = $this->stations->filesOf((int)$r['id']);
             $cadence = $files
                 ? ((int)$files[0]['cadence'] ?: ParserFactory::for(strtolower((string)$files[0]['format']))['cadence'])
                 : 10;
-            $summary[$r['serial']] = RegionSummary::forStation($files, $cadence);
-            $stationsFiles[] = ['files' => $files, 'cadence' => $cadence];
+            $summary[$r['serial']] = RegionSummary::forStation($files, $cadence, $now);
+            $coverage[$r['serial']] = RegionSummary::coverage($files, $cadence, $now);
+        }
+        $tlMonths = [];
+        $y = (int)gmdate('Y', $now);
+        $m = (int)gmdate('n', $now);
+        for ($k = 0; $k < 12; $k++) {
+            $tlMonths[] = gmdate('Y-m', gmmktime(0, 0, 0, $m, 1, $y));
+            $m--;
+            if ($m === 0) {
+                $m = 12;
+                $y--;
+            }
         }
         $this->render('region', [
             'regionTitle' => $this->regionTitle($code),
             'regionCode' => $code,
             'rows' => $rows,
             'summary' => $summary,
-            'months' => RegionSummary::monthly($stationsFiles),
+            'coverage' => $coverage,
+            'tlMonths' => array_reverse($tlMonths),
         ], $this->regionTitle($code), [$this->regionTitle($code) => null]);
     }
 
