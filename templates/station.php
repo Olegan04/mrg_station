@@ -18,8 +18,8 @@
     <button class="btn btn-sm" data-kind="quality" type="button">Качество данных</button>
   </div>
   <div class="an-controls">
-    <label>с <input type="date" id="anFrom"></label>
-    <label>по <input type="date" id="anTo"></label>
+    <label>с <input type="date" id="anFrom" min="<?= gmdate('Y-m-d', $from) ?>" max="<?= gmdate('Y-m-d', $to) ?>"></label>
+    <label>по <input type="date" id="anTo" min="<?= gmdate('Y-m-d', $from) ?>" max="<?= gmdate('Y-m-d', $to) ?>"></label>
     <span id="anExtra"></span>
     <button class="btn btn-sm" id="anRun" type="button">Рассчитать</button>
     <a class="btn btn-ghost btn-sm" id="anCsv" href="#">⬇ CSV</a>
@@ -41,9 +41,11 @@
 <section class="panel">
   <h2>Выгрузка CSV</h2>
   <form class="export" method="get" action="/station/<?= $station['serial'] ?>/export">
-    <label>с <input type="date" name="from" value="<?= $from ? gmdate('Y-m-d', $from) : '' ?>"></label>
+    <label>с <input type="date" name="from" value="<?= $from ? gmdate('Y-m-d', $from) : '' ?>"
+      min="<?= $from ? gmdate('Y-m-d', $from) : '' ?>" max="<?= $to ? gmdate('Y-m-d', $to) : '' ?>"></label>
     <label>время <input type="time" name="from_time" value=""></label>
-    <label>по <input type="date" name="to" value="<?= $to ? gmdate('Y-m-d', $to) : '' ?>"></label>
+    <label>по <input type="date" name="to" value="<?= $to ? gmdate('Y-m-d', $to) : '' ?>"
+      min="<?= $from ? gmdate('Y-m-d', $from) : '' ?>" max="<?= $to ? gmdate('Y-m-d', $to) : '' ?>"></label>
     <label>время <input type="time" name="to_time" value=""></label>
     <label>часовой пояс
       <select name="tz">

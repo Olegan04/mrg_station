@@ -58,6 +58,13 @@ class ApiController
         } elseif ($to === null) {
             $to = $from + $last * 3600;
         }
+        // период не выходит за покрытие станции
+        if ($st['first_data_at'] !== null) {
+            $from = max($from, (int)$st['first_data_at']);
+        }
+        if ($st['last_data_at'] !== null) {
+            $to = min($to, (int)$st['last_data_at']);
+        }
 
         $fill = filter_var($_GET['fill'] ?? '0', FILTER_VALIDATE_BOOLEAN);
         $maxGap = min(1000, max(1, (int)($_GET['max_gap'] ?? CsvExporter::DEFAULT_MAX_GAP)));
@@ -119,6 +126,15 @@ class ApiController
         }
         if ($from === null) {
             $from = $kind === 'quality' ? null : $to - 30 * 86400;
+        }
+        // период не выходит за покрытие станции (quality считается по всей истории)
+        if ($kind !== 'quality') {
+            if ($from !== null && $st['first_data_at'] !== null) {
+                $from = max($from, (int)$st['first_data_at']);
+            }
+            if ($to !== null && $st['last_data_at'] !== null) {
+                $to = min($to, (int)$st['last_data_at']);
+            }
         }
         $params = [
             'from' => $from,

@@ -27,6 +27,13 @@ class ExportController
         }
         $from = TimeRange::parse($_GET['from'] ?? '', $_GET['from_time'] ?? '');
         $to = TimeRange::parse($_GET['to'] ?? '', $_GET['to_time'] ?? '', true);
+        // период не выходит за покрытие станции (в UI даты ограничены min/max)
+        if ($from !== null && $station['first_data_at'] !== null) {
+            $from = max($from, (int)$station['first_data_at']);
+        }
+        if ($to !== null && $station['last_data_at'] !== null) {
+            $to = min($to, (int)$station['last_data_at']);
+        }
         if ($from !== null && $to !== null && $from > $to) {
             http_response_code(400);
             echo 'Некорректный период: начало больше конца';
