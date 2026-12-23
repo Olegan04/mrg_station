@@ -54,7 +54,8 @@ class CsvExporter
             if ($r['corrupt']) {
                 continue;
             }
-            $cadence = $fmt['cadence'];
+            // фактический шаг файла из БД; для строк без него — шаг формата
+            $cadence = (int)($f['cadence'] ?? 0) ?: $fmt['cadence'];
             foreach ($r['records'] as $rec) {
                 if ($from !== null && $rec['ts'] < $from) {
                     continue;

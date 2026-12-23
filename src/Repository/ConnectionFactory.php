@@ -73,5 +73,18 @@ class ConnectionFactory
         if (!in_array('last_seen_at', $names, true)) {
             $pdo->exec('ALTER TABLE stations ADD COLUMN last_seen_at INTEGER');
         }
+        $cols = $pdo->query("PRAGMA table_info(data_files)")->fetchAll();
+        $names = array_column($cols, 'name');
+        if (!in_array('cadence', $names, true)) {
+            $pdo->exec('ALTER TABLE data_files ADD COLUMN cadence INTEGER NOT NULL DEFAULT 0');
+        }
+        // v2: нормализация времени учитывает формат имени (YYMMDD/DDMMYY),
+        // шаг берётся из данных — ранее разобранные файлы нужно перечитать
+        $ver = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
+        if ($ver < 2) {
+            $pdo->exec('UPDATE data_files SET ts_from = NULL, ts_to = NULL, record_count = 0, cadence = 0
+                        WHERE is_corrupt = 0');
+            $pdo->exec('PRAGMA user_version = 2');
+        }
     }
 }

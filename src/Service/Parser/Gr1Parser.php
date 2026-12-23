@@ -6,7 +6,7 @@ namespace App\Service\Parser;
  * Разбор файлов .gr1 (формат GR01):
  *   заголовок 16 байт: магия "GR01" + 8-байтный серийник
  *   записи по 8 байт:  uint32 LE ts (unix + 0x80000000) + 2 канала по uint16 LE
- *   шаг 1 секунда.
+ *   шаг определяется по данным: 1 с (Manval, Кавказ) или 60 с (Хабаровск).
  * Время нормализуется по имени файла (см. TimeNormalizer) — у станций
  * встречается сдвиг RTC (наблюдался ~ +2 года).
  */
@@ -47,6 +47,7 @@ class Gr1Parser implements ParserInterface
                 'ch2' => $u['c2'] & 0xFFFF,
             ];
         }
-        return ['serial' => $serial, 'records' => $records, 'corrupt' => false, 'reason' => ''];
+        return ['serial' => $serial, 'records' => $records, 'corrupt' => false, 'reason' => '',
+                'cadence' => ParserFactory::cadenceFromRecords($records)];
     }
 }

@@ -18,4 +18,25 @@ class ParserFactory
                 return ['parser' => new Gr2Parser(), 'cadence' => 10];
         }
     }
+
+    /**
+     * Фактический шаг ряда — медиана положительных интервалов между
+     * первыми записями (у .gr1 встречается и 1 с, и 60 с). 0 — не определён.
+     */
+    public static function cadenceFromRecords(array $records): int
+    {
+        $deltas = [];
+        $lim = min(count($records), 33);
+        for ($i = 1; $i < $lim; $i++) {
+            $d = $records[$i]['ts'] - $records[$i - 1]['ts'];
+            if ($d > 0) {
+                $deltas[] = $d;
+            }
+        }
+        if (!$deltas) {
+            return 0;
+        }
+        sort($deltas);
+        return $deltas[intdiv(count($deltas), 2)];
+    }
 }

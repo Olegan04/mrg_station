@@ -147,9 +147,13 @@ class ApiController
         $sid = (int)$st['id'];
         $stationFiles = $this->stations->filesOf($sid, $kind === 'quality' ? null : $from,
             $kind === 'quality' ? null : $to);
-        // шаг ряда по формату файлов станции (gr1 = 1 с, gr2 = 10 с)
+        // шаг ряда — фактический из БД, иначе шаг формата (gr1 = 1 с, gr2 = 10 с)
         $fmt = $stationFiles ? strtolower((string)$stationFiles[0]['format']) : 'gr2';
-        $svc->setCadence(ParserFactory::for($fmt)['cadence']);
+        $cadence = ParserFactory::for($fmt)['cadence'];
+        if ($stationFiles && (int)$stationFiles[0]['cadence'] > 0) {
+            $cadence = (int)$stationFiles[0]['cadence'];
+        }
+        $svc->setCadence($cadence);
         $result = $svc->get($kind, $stationFiles, $params,
             fn() => $this->qualityExtras($sid));
         if (isset($result['error'])) {

@@ -6,7 +6,7 @@ namespace App\Service\Parser;
  * Разбор файлов .gr2 (формат GR02):
  *   заголовок 24 байта: магия "GR02" + 8-байтный серийник + 12 служебных байт
  *   записи по 12 байт:  uint32 LE ts (unix + 0x80000000) + 8 байт данных
- *   шаг 10 секунд, файл ~ 4 часа.
+ *   шаг обычно 10 секунд (уточняется по данным), файл ~ 4 часа.
  * Время нормализуется по имени файла (см. TimeNormalizer) — у станций
  * встречается сдвиг RTC (~ +2 года).
  *
@@ -50,6 +50,7 @@ class Gr2Parser implements ParserInterface
                 'ch2' => $u['c2'],
             ];
         }
-        return ['serial' => $serial, 'records' => $records, 'corrupt' => false, 'reason' => ''];
+        return ['serial' => $serial, 'records' => $records, 'corrupt' => false, 'reason' => '',
+                'cadence' => ParserFactory::cadenceFromRecords($records)];
     }
 }

@@ -114,8 +114,10 @@ class StationController
         }
 
         $files = $this->stations->filesOf((int)$station['id']);
-        // шаг для поиска пропусков — по формату первого файла (gr1=1с, gr2=10с)
-        $cadence = $files ? ParserFactory::for(strtolower((string)$files[0]['format']))['cadence'] : 10;
+        // шаг для поиска пропусков — фактический из БД, иначе шаг формата
+        $cadence = $files
+            ? ((int)$files[0]['cadence'] ?: ParserFactory::for(strtolower((string)$files[0]['format']))['cadence'])
+            : 10;
         $gaps = (new GapDetector($cadence))->detect($files);
         // сколько пропусков попадает под порог восстановления
         $maxGap = CsvExporter::DEFAULT_MAX_GAP;

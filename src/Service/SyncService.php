@@ -151,7 +151,7 @@ class SyncService
                 'size_bytes' => $entry['size'],
                 'ts_from' => null, 'ts_to' => null,
                 'record_count' => 0, 'time_offset' => 0,
-                'is_corrupt' => 0, 'corrupt_reason' => '',
+                'is_corrupt' => 0, 'corrupt_reason' => '', 'cadence' => 0,
             ];
             $existing['id'] = $this->files->insert($existing);
             $this->stats['newFiles']++;
@@ -177,6 +177,7 @@ class SyncService
                 $existing['ts_to'] = $r['records'][$n - 1]['ts'];
             }
             $existing['record_count'] = $n;
+            $existing['cadence'] = (int)($r['cadence'] ?? 0);
             $this->files->markParsed($existing);
             if ($r['corrupt']) {
                 $this->stats['corrupt']++;
