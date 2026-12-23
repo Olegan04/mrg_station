@@ -311,9 +311,18 @@
     csvLink.href = '/station/' + SERIAL + '/analytics.csv?' + qs;
     csvLink.style.display = (kind === 'spectrum') ? 'none' : '';
     fetch('/station/' + SERIAL + '/analytics.json?' + qs)
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        return r.text().then(function (t) {
+          try { return JSON.parse(t); }
+          catch (e) { throw new Error('HTTP ' + r.status + ': ' + t.slice(0, 300)); }
+        });
+      })
       .then(render)
-      .catch(function () { result.innerHTML = '<p class="empty">ошибка расчёта</p>'; });
+      .catch(function (e) {
+        // показываем реальный ответ сервера, а не общую «ошибка расчёта»:
+        // иначе причина (500/предупреждение PHP) не видна в интерфейсе
+        result.innerHTML = '<p class="empty">ошибка расчёта: ' + esc(e && e.message ? e.message : e) + '</p>';
+      });
   }
 
   kindBtns.forEach(function (b) {

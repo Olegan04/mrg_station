@@ -115,6 +115,9 @@ a.card:hover { box-shadow: 0 4px 14px rgba(20,40,80,.18); transform: translateY(
   box-shadow: 0 10px 40px rgba(10, 20, 40, .35);
 }
 .modal p { margin: 0 0 16px; color: #2c3a4e; }
+.modal-wide { max-width: 960px; text-align: left; max-height: 85vh; overflow: auto; }
+.modal-wide h2 { margin: 0 0 12px; }
+.modal-wide table { margin: 10px 0; }
 
 /* --- таблицы --- */
 table { border-collapse: collapse; width: 100%; background: #fff; }
