@@ -124,7 +124,7 @@ class AnalyticsService
             }
             self::acc($b[$k], $c1, $c2);
             self::acc($tot, $c1, $c2);
-            $h = (int)gmdate('G', $ts);
+            $h = intdiv($ts % 86400, 3600); // час UTC без gmdate на каждую точку
             $prof[$h]['n']++;
             $prof[$h]['s1'] += $c1;
             $prof[$h]['s2'] += $c2;
@@ -288,19 +288,20 @@ class AnalyticsService
     public function anomalies(array $files, ?int $from, ?int $to, int $winMin, float $k): array
     {
         $W = max(6, intdiv($winMin * 60, $this->cadence)); // точек в окне
-        $q1 = [];
-        $q2 = [];
+        // кольцевой буфер: array_shift на каждой точке даёт O(W) и часы
+        // расчёта на секундном ряде; здесь обновление окна O(1)
+        $buf1 = array_fill(0, $W, 0);
+        $buf2 = array_fill(0, $W, 0);
+        $pos = 0;
+        $cnt = 0;
         $s1 = 0.0;
         $s1sq = 0.0;
         $s2 = 0.0;
         $s2sq = 0.0;
         $events = [];
-        $lastTs = null;
         $this->iterate($files, $from, $to,
-            function (int $ts, $c1, $c2) use (&$q1, &$q2, &$s1, &$s1sq, &$s2, &$s2sq, &$events, &$lastTs, $W, $k) {
+            function (int $ts, $c1, $c2) use (&$buf1, &$buf2, &$pos, &$cnt, &$s1, &$s1sq, &$s2, &$s2sq, &$events, $W, $k) {
                 for ($ch = 1; $ch <= 2; $ch++) {
-                    $q = $ch === 1 ? $q1 : $q2;
-                    $cnt = count($q);
                     if ($cnt >= 30) {
                         $mean = ($ch === 1 ? $s1 : $s2) / $cnt;
                         $var = max(0, ($ch === 1 ? $s1sq : $s2sq) / $cnt - $mean * $mean);
@@ -331,23 +332,23 @@ class AnalyticsService
                     }
                 }
                 // обновляем окно
-                $q1[] = $c1;
+                if ($cnt === $W) {
+                    $old1 = $buf1[$pos];
+                    $s1 -= $old1;
+                    $s1sq -= $old1 * $old1;
+                    $old2 = $buf2[$pos];
+                    $s2 -= $old2;
+                    $s2sq -= $old2 * $old2;
+                } else {
+                    $cnt++;
+                }
+                $buf1[$pos] = $c1;
                 $s1 += $c1;
                 $s1sq += $c1 * $c1;
-                if (count($q1) > $W) {
-                    $old = array_shift($q1);
-                    $s1 -= $old;
-                    $s1sq -= $old * $old;
-                }
-                $q2[] = $c2;
+                $buf2[$pos] = $c2;
                 $s2 += $c2;
                 $s2sq += $c2 * $c2;
-                if (count($q2) > $W) {
-                    $old = array_shift($q2);
-                    $s2 -= $old;
-                    $s2sq -= $old * $old;
-                }
-                $lastTs = $ts;
+                $pos = ($pos + 1) % $W;
             });
         usort($events, fn($a, $b) => abs($b['max_z']) <=> abs($a['max_z']));
         $top = array_slice($events, 0, 300);
@@ -368,8 +369,15 @@ class AnalyticsService
     public function quality(array $files, array $extras): array
     {
         $months = [];
-        $this->iterate($files, null, null, function (int $ts) use (&$months) {
-            $m = gmdate('Y-m', $ts);
+        $m = '';
+        $nextMonth = 0;
+        $this->iterate($files, null, null, function (int $ts) use (&$months, &$m, &$nextMonth) {
+            // gmdate только на границе месяца: per-point вызов на рядах
+            // в миллионы точек превращает расчёт качества в минуты
+            if ($ts >= $nextMonth) {
+                $m = gmdate('Y-m', $ts);
+                $nextMonth = gmmktime(0, 0, 0, (int)substr($m, 5, 2) + 1, 1, (int)substr($m, 0, 4));
+            }
             if (!isset($months[$m])) {
                 $months[$m] = ['n' => 0];
             }
