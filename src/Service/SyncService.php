@@ -24,6 +24,8 @@ class SyncService
     private array $stats;
     /** @var array<int,true> станции, чьи файлы тронуты в этом проходе */
     private array $touched = [];
+    /** @var array<int,int> остаток неперечитанных файлов станции на начало прохода */
+    private array $unparsedLeft = [];
 
     public function __construct(DirectoryScanner $scanner, StationRepository $stations,
                                 DataFileRepository $files, string $mirrorDir)
@@ -40,6 +42,7 @@ class SyncService
         $all = $this->scanner->scan();
         $this->log = array_merge($this->log, $this->scanner->getLog());
         $this->log[] = sprintf('найдено файлов: %d', count($all));
+        $this->unparsedLeft = $this->files->unparsedCounts();
 
         foreach ($all as $entry) {
             $path = $entry['path'];
@@ -189,6 +192,17 @@ class SyncService
             $this->files->markParsed($existing);
             if ($r['corrupt']) {
                 $this->stats['corrupt']++;
+            }
+            // границы станции обновляем сразу, как перечитан её последний файл:
+            // иначе станция остаётся «без данных» до конца прохода по всем регионам
+            $left = $this->unparsedLeft[$stationId] ?? 0;
+            if ($left > 0) {
+                $this->unparsedLeft[$stationId] = $left - 1;
+                if ($left - 1 === 0) {
+                    $this->stations->touchDataRange($stationId);
+                }
+            } elseif (!$r['corrupt'] && $n > 0) {
+                $this->stations->touchDataRange($stationId);
             }
         }
         $this->touched[$stationId] = true;

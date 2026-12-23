@@ -37,6 +37,20 @@ class DataFileRepository
         return (int)$this->db->lastInsertId();
     }
 
+    /** Станции с неперечитанными файлами: station_id => число (один запрос на проход). */
+    public function unparsedCounts(): array
+    {
+        $rows = $this->db->query(
+            'SELECT station_id, COUNT(*) AS c FROM data_files
+             WHERE is_corrupt = 0 AND ts_from IS NULL GROUP BY station_id'
+        )->fetchAll();
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(int)$r['station_id']] = (int)$r['c'];
+        }
+        return $out;
+    }
+
     public function markParsed(array $f): void
     {
         $this->db->prepare(
