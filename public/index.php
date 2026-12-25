@@ -27,7 +27,10 @@ $stations = new StationRepository($pdo);
 // --- простой роутинг ---
 $method = $_SERVER['REQUEST_METHOD'];
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-$base = rtrim(dirname($_SERVER['SCRIPT_NAME']), '/');
+// cli-server для путей с расширением (analytics.json) ставит SCRIPT_NAME
+// равным всему запросу, и dirname() «съедал» префикс маршрута → 404.
+// Встроенный сервер всегда отдаёт приложение от корня docroot (public).
+$base = PHP_SAPI === 'cli-server' ? '' : rtrim(dirname($_SERVER['SCRIPT_NAME']), '/');
 $route = substr($path, strlen($base)) ?: '/';
 
 try {
