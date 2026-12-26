@@ -13,11 +13,19 @@
 <section class="panel">
   <h2>Аналитика</h2>
   <div class="an-kind">
-    <button class="btn btn-sm active" data-kind="stats" type="button">Статистика</button>
-    <button class="btn btn-sm" data-kind="spectrum" type="button">Спектр</button>
-    <button class="btn btn-sm" data-kind="anomalies" type="button">Аномалии</button>
-    <button class="btn btn-sm" data-kind="quality" type="button">Качество данных</button>
+    <button class="btn btn-sm active" data-kind="stats" type="button"
+      title="Уровень и разброс сигнала по окнам (час/сутки) + суточный профиль">Статистика</button>
+    <button class="btn btn-sm" data-kind="spectrum" type="button"
+      title="Доминирующие периоды колебаний (FFT), окно ≤ 14 дней">Спектр</button>
+    <button class="btn btn-sm" data-kind="anomalies" type="button"
+      title="Всплески и провалы относительно скользящего среднего (порог σ)">Аномалии</button>
+    <button class="btn btn-sm" data-kind="quality" type="button"
+      title="Полнота по месяцам, пропуски и телеметрия за всю историю">Качество данных</button>
   </div>
+  <details class="an-help">
+    <summary>Что показывает этот вид аналитики?</summary>
+    <p class="hint" id="anHelpText"></p>
+  </details>
   <div class="an-controls">
     <label>с <input type="date" id="anFrom" min="<?= gmdate('Y-m-d', $from) ?>" max="<?= gmdate('Y-m-d', $to) ?>"></label>
     <label>по <input type="date" id="anTo" min="<?= gmdate('Y-m-d', $from) ?>" max="<?= gmdate('Y-m-d', $to) ?>"></label>
@@ -133,6 +141,24 @@
   var csvLink = document.getElementById('anCsv');
   if (!result) return;
 
+  var HELP = {
+    stats: 'Статистика по окнам (час или сутки): минимум, среднее, максимум и σ значений каналов, число точек и суточный профиль (среднее по часам UTC). Показывает уровень сигнала, его разброс и суточный ход. Значения — сырые отсчёты АЦП; график агрегирует точки по пикселям, точные значения — по наведению курсора.',
+    spectrum: 'Периодограмма (FFT с окном Ханна): какие периоды колебаний есть в сигнале и насколько они сильны. Пики — доминирующие ритмы (например, суточный ≈ 1440 мин). Окно — не больше 14 дней; ось X — период в лог. шкале, ось Y — амплитуда относительно максимума (0–1).',
+    anomalies: 'Отклонения от скользящего среднего: точки, где значение отличается от локального фона на |z| ≥ порога σ (окно N минут). Показывает всплески и провалы; подряд идущие точки склеиваются в одно событие. z измеряется в σ окна, значение и фон — в отсчётах АЦП.',
+    quality: 'Полнота данных по месяцам: фактические точки против ожидания из покрытия файлов; гистограмма длин пропусков и история телеметрии (напряжение, температура, GSM). Показывает, насколько ряд непрерывен и где дыры. Считается по всей истории станции.'
+  };
+  var helpText = document.getElementById('anHelpText');
+  function setHelp() { if (helpText) helpText.textContent = HELP[kind] || ''; }
+  setHelp();
+
+  var resizeTimer = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      document.querySelectorAll('.chart-wrap').forEach(function (w) { if (w._draw) w._draw(); });
+    }, 150);
+  });
+
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
@@ -170,53 +196,187 @@
     return '<div class="tbl-wrap"><table><tr>' + h + '</tr>' + b + '</table></div>';
   }
 
+  // График: canvas с учётом devicePixelRatio (чёткость на HiDPI), агрегация
+  // точек по пиксельным колонкам (плотные ряды не слипаются), подписи осей
+  // и единиц, легенда, точные значения по наведению курсора.
   function line(el, data, opts) {
-    var W = 1000, H = opts.h || 200, p = 46;
+    opts = opts || {};
+    var names = opts.names || ['CH1', 'CH2'];
+    var wrap = document.createElement('div');
+    wrap.className = 'chart-wrap';
     var cv = document.createElement('canvas');
-    cv.width = W; cv.height = H;
-    el.appendChild(cv);
-    var c = cv.getContext('2d');
-    c.font = '12px Segoe UI, sans-serif';
-    var mn = Infinity, mx = -Infinity;
-    data.forEach(function (d) {
-      [d.a, d.b].forEach(function (v) {
-        if (v !== null && v !== undefined) { if (v < mn) mn = v; if (v > mx) mx = v; }
-      });
-    });
-    if (!isFinite(mn)) { c.fillStyle = '#98a'; c.fillText('нет данных', 20, 30); return; }
-    if (mx === mn) mx = mn + 1;
-    var n = data.length;
-    data.forEach(function (d) {
-      d.x = p + (W - 2 * p) * (n > 1 ? d.i / (n - 1) : 0);
-      d.pa = (d.a === null || d.a === undefined) ? null : H - p - (H - 2 * p) * (d.a - mn) / (mx - mn);
-      d.pb = (d.b === null || d.b === undefined) ? null : H - p - (H - 2 * p) * (d.b - mn) / (mx - mn);
-    });
-    c.strokeStyle = '#e3e8ef'; c.fillStyle = '#789';
-    for (var g = 0; g <= 4; g++) {
-      var py = H - p - (H - 2 * p) * g / 4;
-      c.beginPath(); c.moveTo(p, py); c.lineTo(W - p, py); c.stroke();
-      c.fillText(String(Math.round(mn + (mx - mn) * g / 4)), 6, py + 4);
+    var tip = document.createElement('div');
+    tip.className = 'chart-tip';
+    wrap.appendChild(cv);
+    wrap.appendChild(tip);
+    el.appendChild(wrap);
+
+    function fmtY(v) {
+      if (opts.yFmt) return opts.yFmt(v);
+      if (Math.abs(v) >= 10000) return Math.round(v).toLocaleString('ru-RU');
+      if (Math.abs(v) >= 100) return String(Math.round(v));
+      return String(Math.round(v * 100) / 100);
     }
-    if (opts.logX) {
-      for (var k = 0; k < 6; k++) {
-        var d2 = data[Math.floor(k * (n - 1) / 5)];
-        if (d2) c.fillText(d2.label, Math.min(d2.x, W - 60), H - 12);
+    function niceStep(x) {
+      var p = Math.pow(10, Math.floor(Math.log10(x)));
+      var f = x / p;
+      return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+    }
+
+    var cols = [];
+    var geom = null;
+
+    function draw(crossIdx) {
+      var W = Math.max(320, wrap.clientWidth || 640);
+      var H = opts.h || 240;
+      var dpr = window.devicePixelRatio || 1;
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+      cv.style.width = W + 'px';
+      cv.style.height = H + 'px';
+      var c = cv.getContext('2d');
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.clearRect(0, 0, W, H);
+      c.font = '12px Segoe UI, sans-serif';
+      var L = 64, R = 14, T = 26, B = 46;
+      var pw = W - L - R, ph = H - T - B;
+      geom = null;
+      if (!data.length || pw < 40 || ph < 40) {
+        c.fillStyle = '#98a';
+        c.fillText('нет данных', L, T + 20);
+        return;
       }
-    } else {
-      c.fillText(data[0].label, p, H - 12);
-      var last = data[n - 1].label;
-      c.fillText(last, W - p - c.measureText(last).width, H - 12);
-    }
-    [['pa', '#1e3a5f'], ['pb', '#c0392b']].forEach(function (s) {
-      c.strokeStyle = s[1]; c.lineWidth = 1.2; c.beginPath();
-      var pen = false;
-      data.forEach(function (d) {
-        if (d[s[0]] === null) { pen = false; return; }
-        if (pen) c.lineTo(d.x, d[s[0]]); else c.moveTo(d.x, d[s[0]]);
-        pen = true;
+      // колонка на 2 px: среднее точек колонки; подпись — последняя точка
+      var nCols = Math.max(2, Math.min(data.length, Math.floor(pw / 2)));
+      var acc = [];
+      for (var k = 0; k < nCols; k++) acc.push({ n1: 0, s1: 0, n2: 0, s2: 0, i: -1 });
+      data.forEach(function (d, i) {
+        var x = data.length > 1 ? i / (data.length - 1) : 0;
+        var a = acc[Math.min(nCols - 1, Math.floor(x * nCols))];
+        if (d.a !== null && d.a !== undefined) { a.n1++; a.s1 += d.a; }
+        if (d.b !== null && d.b !== undefined) { a.n2++; a.s2 += d.b; }
+        a.i = i;
       });
-      c.stroke();
+      cols = acc.map(function (a) {
+        return a.i < 0 ? null : {
+          label: data[a.i].label, i: a.i,
+          a: a.n1 ? a.s1 / a.n1 : null,
+          b: a.n2 ? a.s2 / a.n2 : null
+        };
+      });
+      var mn = Infinity, mx = -Infinity;
+      cols.forEach(function (d) {
+        if (!d) return;
+        [d.a, d.b].forEach(function (v) {
+          if (v !== null) { if (v < mn) mn = v; if (v > mx) mx = v; }
+        });
+      });
+      if (!isFinite(mn)) {
+        c.fillStyle = '#98a';
+        c.fillText('нет данных', L, T + 20);
+        return;
+      }
+      var pad = (mx - mn || 1) * 0.06;
+      mn -= pad; mx += pad;
+      function X(i) { return L + pw * (nCols > 1 ? i / (nCols - 1) : 0); }
+      function Y(v) { return T + ph - ph * (v - mn) / (mx - mn); }
+      // сетка и подписи Y
+      var step = niceStep((mx - mn) / 4);
+      c.textAlign = 'right';
+      for (var v = Math.ceil(mn / step) * step; v <= mx; v += step) {
+        var py = Y(v);
+        c.strokeStyle = '#e3e8ef';
+        c.beginPath(); c.moveTo(L, py); c.lineTo(W - R, py); c.stroke();
+        c.fillStyle = '#789';
+        c.fillText(fmtY(v), L - 8, py + 4);
+      }
+      // подписи X: не больше 8, без наложений
+      c.textAlign = 'center';
+      var want = Math.min(8, cols.length), lastRight = -Infinity;
+      for (var j = 0; j < want; j++) {
+        var ci = Math.round(j * (cols.length - 1) / Math.max(1, want - 1));
+        var d = cols[ci];
+        if (!d) continue;
+        var label = opts.xFmt ? opts.xFmt(d.label) : String(d.label);
+        var tw = c.measureText(label).width, tx = X(ci);
+        if (tx - tw / 2 < lastRight + 10) continue;
+        lastRight = tx + tw / 2;
+        c.strokeStyle = '#c9d4e0';
+        c.beginPath(); c.moveTo(tx, T + ph); c.lineTo(tx, T + ph + 4); c.stroke();
+        c.fillStyle = '#789';
+        c.fillText(label, tx, T + ph + 18);
+      }
+      // названия осей
+      c.fillStyle = '#567';
+      if (opts.xTitle) c.fillText(opts.xTitle, L + pw / 2, H - 8);
+      c.textAlign = 'left';
+      if (opts.yTitle) c.fillText(opts.yTitle, 8, 14);
+      // легенда справа сверху
+      var hasB = cols.some(function (d) { return d && d.b !== null; });
+      var lx = W - R;
+      var series = hasB ? [0, 1] : [0];
+      for (var s = series.length - 1; s >= 0; s--) {
+        var nm = names[s];
+        var nw = c.measureText(nm).width;
+        lx -= nw;
+        c.fillStyle = '#456';
+        c.fillText(nm, lx, 14);
+        lx -= 24;
+        c.strokeStyle = s === 0 ? '#1e3a5f' : '#c0392b';
+        c.lineWidth = 2;
+        c.beginPath(); c.moveTo(lx, 10); c.lineTo(lx + 18, 10); c.stroke();
+        lx -= 14;
+      }
+      // ряды
+      [['a', '#1e3a5f'], ['b', '#c0392b']].forEach(function (sr) {
+        c.strokeStyle = sr[1];
+        c.lineWidth = 1.6;
+        c.beginPath();
+        var pen = false;
+        cols.forEach(function (d, i) {
+          if (!d || d[sr[0]] === null) { pen = false; return; }
+          var x = X(i), y = Y(d[sr[0]]);
+          if (pen) c.lineTo(x, y); else c.moveTo(x, y);
+          pen = true;
+        });
+        c.stroke();
+      });
+      c.lineWidth = 1;
+      geom = { L: L, pw: pw, T: T, ph: ph, nCols: nCols };
+      if (crossIdx !== undefined && cols[crossIdx]) {
+        var cx = X(crossIdx);
+        c.strokeStyle = '#9ab';
+        c.setLineDash([4, 3]);
+        c.beginPath(); c.moveTo(cx, T); c.lineTo(cx, T + ph); c.stroke();
+        c.setLineDash([]);
+      }
+    }
+
+    cv.addEventListener('mousemove', function (e) {
+      if (!geom) return;
+      var r = cv.getBoundingClientRect();
+      var px = e.clientX - r.left;
+      var ci = Math.max(0, Math.min(geom.nCols - 1,
+        Math.round((px - geom.L) / geom.pw * (geom.nCols - 1))));
+      var d = cols[ci];
+      if (!d) { tip.style.display = 'none'; return; }
+      var unit = opts.yUnit ? ' ' + opts.yUnit : '';
+      var html = '<b>' + esc(d.label) + '</b>';
+      if (d.a !== null) html += '<br>' + esc(names[0]) + ': ' + fmtY(d.a) + unit;
+      if (d.b !== null) html += '<br>' + esc(names[1]) + ': ' + fmtY(d.b) + unit;
+      tip.innerHTML = html;
+      tip.style.display = 'block';
+      var tw = tip.offsetWidth;
+      tip.style.left = Math.max(4, Math.min(px + 14, r.width - tw - 4)) + 'px';
+      tip.style.top = Math.max(4, e.clientY - r.top - 14) + 'px';
+      draw(ci);
     });
+    cv.addEventListener('mouseleave', function () {
+      tip.style.display = 'none';
+      draw();
+    });
+    wrap._draw = draw;
+    draw();
   }
 
   function fmtPeriod(min) {
@@ -232,6 +392,15 @@
       result.innerHTML = '<p class="empty">' + esc(d.error) + '</p>';
       return;
     }
+    if (d.meta) {
+      var fmts = (d.meta.formats || []).map(function (f) { return '.' + f; }).join(' + ');
+      var mixed = (d.meta.formats || []).length > 1 ? ' (смешанные форматы)' : '';
+      var win = d.meta.from ? d.meta.from + ' — ' + d.meta.to + ' UTC' : 'вся история';
+      result.insertAdjacentHTML('beforeend',
+        '<p class="meta-line">Данные: <b>' + esc(fmts) + '</b>' + mixed +
+        ' · шаг ' + d.meta.cadence + ' с · окно: ' + esc(win) +
+        ' · CH1/CH2 — сырые отсчёты АЦП (без физической калибровки)</p>');
+    }
     if (kind === 'stats') {
       if (!d.summary || d.summary.n === 0) {
         result.innerHTML = '<p class="empty">Нет данных за выбранный период.</p>';
@@ -245,18 +414,22 @@
       result.appendChild(info);
       var wrap = document.createElement('div');
       result.appendChild(wrap);
+      var dayBucket = d.bucket_sec === 86400;
       line(wrap, d.rows.map(function (r, i) {
-        return { i: i, label: (r.from || '').slice(5, 13), a: r.mean1, b: r.mean2 };
-      }), { h: 160 });
+        return { i: i, label: (r.from || '').slice(5, dayBucket ? 10 : 16), a: r.mean1, b: r.mean2 };
+      }), { h: 240, names: ['CH1', 'CH2'], yUnit: 'отсч.',
+            yTitle: 'среднее, отсчёты АЦП',
+            xTitle: dayBucket ? 'дата (UTC), окно сутки' : 'дата и час (UTC), окно час' });
       result.insertAdjacentHTML('beforeend', '<p><b>Суточный профиль</b> (среднее по часам UTC):</p>');
       var wrap2 = document.createElement('div');
       result.appendChild(wrap2);
       line(wrap2, d.profile.map(function (r, i) {
         return { i: i, label: r.hour + 'ч', a: r.mean1, b: r.mean2 };
-      }), { h: 160 });
+      }), { h: 220, names: ['CH1', 'CH2'], yUnit: 'отсч.',
+            yTitle: 'среднее, отсчёты АЦП', xTitle: 'час UTC' });
       result.insertAdjacentHTML('beforeend', '<p><b>По окнам</b> (последние 100):</p>');
       result.insertAdjacentHTML('beforeend',
-        table(['с', 'по', 'n', 'CH1 min/mean/max/σ', 'CH2 min/mean/max/σ'],
+        table(['с (UTC)', 'по (UTC)', 'n', 'CH1 min/mean/max/σ, отсч.', 'CH2 min/mean/max/σ, отсч.'],
           d.rows.slice(-100).map(function (r) {
             return [r.from, r.to, r.n,
               r.min1 + ' / ' + r.mean1 + ' / ' + r.max1 + ' / ' + r.std1,
@@ -271,15 +444,16 @@
       result.appendChild(w3);
       line(w3, d.series.map(function (s, i) {
         return { i: i, label: fmtPeriod(s.period_min), a: s.a1, b: s.a2 };
-      }), { h: 200, logX: true });
-      result.insertAdjacentHTML('beforeend', '<p class="hint">Ось X — период (лог. шкала от 20 с до длины окна), ось Y — нормированная амплитуда. Синяя — CH1, красная — CH2.</p>');
+      }), { h: 240, names: ['CH1', 'CH2'], yTitle: 'норм. амплитуда (0–1)',
+            xTitle: 'период (лог. шкала)', yFmt: function (v) { return v.toFixed(2); } });
+      result.insertAdjacentHTML('beforeend', '<p class="hint">Ось X — период колебаний (лог. шкала от 20 с до длины окна), ось Y — амплитуда относительно максимума (0–1). Синяя — CH1, красная — CH2. Наведите курсор на график для точных значений.</p>');
     } else if (kind === 'anomalies') {
       result.insertAdjacentHTML('beforeend', '<p class="muted">Окно ' + d.window_points +
         ' точек, порог |z| ≥ ' + d.k + '. Событий: ' + d.total +
         ' (CH1: ' + d.by_ch[1] + ', CH2: ' + d.by_ch[2] + ')' +
         (d.total > 300 ? '; показаны первые 300 по |z|' : '') + '</p>');
       result.insertAdjacentHTML('beforeend',
-        table(['с', 'по', 'канал', 'z', 'значение', 'фон', 'точек'],
+        table(['с (UTC)', 'по (UTC)', 'канал', 'z, σ', 'значение, отсч.', 'фон, отсч.', 'точек'],
           d.events.map(function (e) {
             return [e.from, e.to, 'CH' + e.ch, e.max_z, e.value, e.baseline, e.points];
           })));
@@ -292,8 +466,9 @@
       var wq = document.createElement('div');
       result.appendChild(wq);
       line(wq, d.completeness.map(function (c, i) {
-        return { i: i, label: c.month.slice(2), a: c.pct, b: null };
-      }), { h: 160 });
+        return { i: i, label: c.month, a: c.pct, b: null };
+      }), { h: 220, names: ['полнота'], yTitle: 'полнота, %',
+            xTitle: 'месяц', yFmt: function (v) { return Math.round(v) + '%'; } });
       result.insertAdjacentHTML('beforeend', '<p><b>Полнота по месяцам</b> (%, ожидание из покрытия файлов):</p>');
       result.insertAdjacentHTML('beforeend',
         table(['месяц', 'точек', 'ожидается', 'полнота, %'],
@@ -335,6 +510,7 @@
       b.classList.add('active');
       kind = b.dataset.kind;
       controls();
+      setHelp();
     });
   });
   runBtn.addEventListener('click', run);

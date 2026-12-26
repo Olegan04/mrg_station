@@ -99,7 +99,17 @@ a.card:hover { box-shadow: 0 4px 14px rgba(20,40,80,.18); transform: translateY(
 .an-controls input, .an-controls select {
   border: 1px solid #b9c8da; border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: .88rem;
 }
-#anResult canvas { width: 100%; height: auto; background: #fff; border: 1px solid #e3e8ef; border-radius: 6px; margin: 8px 0; }
+.chart-wrap { position: relative; margin: 8px 0; }
+.chart-wrap canvas { display: block; background: #fff; border: 1px solid #e3e8ef; border-radius: 6px; }
+.chart-tip {
+  position: absolute; display: none; pointer-events: none; z-index: 5;
+  background: rgba(30, 42, 60, .92); color: #fff; font-size: .78rem;
+  padding: 6px 9px; border-radius: 5px; white-space: nowrap;
+}
+.meta-line { font-size: .82rem; color: #567; background: #eef2f7; border-radius: 5px; padding: 6px 10px; }
+.an-help { margin: -4px 0 12px; }
+.an-help summary { cursor: pointer; font-size: .82rem; color: #1464b4; user-select: none; }
+.an-help .hint { margin: 6px 0 0; }
 #anResult .tbl-wrap { max-height: 420px; overflow: auto; border: 1px solid #e3e8ef; border-radius: 6px; }
 
 /* --- всплывающее окно --- */

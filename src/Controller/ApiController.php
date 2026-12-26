@@ -98,6 +98,18 @@ class ApiController
         }
         if (isset($result['error'])) {
             http_response_code(400);
+        } else {
+            // шапка отчёта для UI: форматы файлов (или смесь), шаг ряда, окно
+            $fmts = [];
+            foreach ($stationFiles as $f) {
+                $fmts[strtolower((string)$f['format'])] = true;
+            }
+            $result['meta'] = [
+                'formats' => array_keys($fmts),
+                'cadence' => $cadence,
+                'from' => $from !== null ? gmdate('Y-m-d H:i:s', $from) : null,
+                'to' => $to !== null ? gmdate('Y-m-d H:i:s', $to) : null,
+            ];
         }
         echo json_encode($result, JSON_UNESCAPED_UNICODE);
     }
