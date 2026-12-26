@@ -265,8 +265,10 @@ class AnalyticsService
         $topK = array_slice($out['peaks'], 0, 10);
         $byPeriod = [];
         foreach ($topK as $p) {
-            $key = $p['period_min'];
-            $byPeriod[$key] = $byPeriod[$key] ?? ['period_min' => $key, 'amp1' => 0, 'amp2' => 0];
+            // строковый ключ: дробный float как ключ массива в PHP 8.1+
+            // даёт Deprecated (implicit float→int), который ломает JSON ответа
+            $key = (string)$p['period_min'];
+            $byPeriod[$key] = $byPeriod[$key] ?? ['period_min' => $p['period_min'], 'amp1' => 0, 'amp2' => 0];
             $byPeriod[$key]['amp' . ($p['ch'] + 1)] = $p['amp'];
         }
         usort($byPeriod, fn($x, $y) => $y['amp1'] + $y['amp2'] <=> $x['amp1'] + $x['amp2']);
