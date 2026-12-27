@@ -19,17 +19,35 @@ class TimeNormalizer
     /** Смещение, которое firmware кладёт в ts (unix + 0x80000000). */
     public const FIRMWARE_OFFSET = 0x80000000;
 
+    /** Допуск на расхождение часов сервера и станции при проверке «будущего». */
+    public const FUTURE_TOLERANCE = 86400;
+
     /**
      * Секундный сдвиг для файла: nominal(имя файла) - raw первая запись.
      * Если имя не разбирается — только firmware-смещение.
+     * Имя файла берётся из часов станции: если оно (или сырое время) позже
+     * времени загрузки на сервер, часы врут — якорим по времени загрузки.
      */
     public static function offsetForFile(string $basename, int $rawFirstTs, ?string $remoteMtime = null): int
     {
         $nominal = self::tsFromFilename($basename, $rawFirstTs, $remoteMtime);
-        if ($nominal === null) {
-            return -self::FIRMWARE_OFFSET;
+        $offset = $nominal === null ? -self::FIRMWARE_OFFSET : $nominal - $rawFirstTs;
+        $mt = self::mtimeUnix($remoteMtime);
+        if ($mt !== null && $rawFirstTs + $offset > $mt + self::FUTURE_TOLERANCE) {
+            return $mt - $rawFirstTs;
         }
-        return $nominal - $rawFirstTs;
+        return $offset;
+    }
+
+    /**
+     * Граница «будущего»: записи позже неё — сбитые часы станции.
+     * Опора — время загрузки файла на сервер (не зависит от часов станции),
+     * иначе текущее время.
+     */
+    public static function cutoff(?string $remoteMtime = null): int
+    {
+        $mt = self::mtimeUnix($remoteMtime);
+        return ($mt ?? time()) + self::FUTURE_TOLERANCE;
     }
 
     /**

@@ -40,15 +40,29 @@ class Gr2Parser implements ParserInterface
         $offset = TimeNormalizer::offsetForFile(basename($path), $rawFirst, $remoteMtime);
 
         $records = [];
+        // правдоподобный коридор вокруг первой записи: скачки RTC внутри файла
+        // (сброс часов в 1900/1968/… или прыжок в будущее) — мусор; верхняя
+        // граница дополнительно ограничена временем загрузки на сервер
+        $first = $rawFirst + $offset;
+        $lo = $first - 86400;
+        $hi = min($first + 40 * 86400, TimeNormalizer::cutoff($remoteMtime));
         $n = intdiv(strlen($d) - self::HEADER, self::REC);
         for ($i = 0; $i < $n; $i++) {
             $off = self::HEADER + $i * self::REC;
             $u = unpack('Vts/Vc1/Vc2', substr($d, $off, self::REC));
+            $ts = $u['ts'] + $offset;
+            if ($ts < $lo || $ts > $hi) {
+                continue; // сбитые часы станции: запись вне коридора файла
+            }
             $records[] = [
-                'ts'  => $u['ts'] + $offset,
+                'ts'  => $ts,
                 'ch1' => $u['c1'],
                 'ch2' => $u['c2'],
             ];
+        }
+        if (!$records && $n > 0) {
+            return ['serial' => $serial, 'records' => [], 'corrupt' => true,
+                    'reason' => 'все записи с недостоверными метками времени', 'cadence' => 0];
         }
         return ['serial' => $serial, 'records' => $records, 'corrupt' => false, 'reason' => '',
                 'cadence' => ParserFactory::cadenceFromRecords($records)];
