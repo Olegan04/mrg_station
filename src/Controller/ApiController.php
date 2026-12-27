@@ -20,12 +20,15 @@ class ApiController
 {
     private StationRepository $stations;
     private string $cacheDir;
+    private array $cfg;
 
     public function __construct(StationRepository $stations,
-                                string $cacheDir = __DIR__ . '/../../var/cache/analytics')
+                                string $cacheDir = __DIR__ . '/../../var/cache/analytics',
+                                array $cfg = [])
     {
         $this->stations = $stations;
         $this->cacheDir = $cacheDir;
+        $this->cfg = $cfg;
     }
 
     public function analytics(string $serial): void
@@ -161,6 +164,121 @@ class ApiController
             }
         }
         fclose($out);
+    }
+
+    /** Сравнительная аналитика станций региона за общее окно (JSON). */
+    public function regionCompare(string $code): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        $data = $this->regionCompareData($code);
+        if (isset($data['error'])) {
+            http_response_code($data['code'] ?? 400);
+            unset($data['code']);
+        }
+        echo json_encode($data, JSON_UNESCAPED_UNICODE);
+    }
+
+    /** Таблица сравнения станций региона в CSV. */
+    public function regionCompareCsv(string $code): void
+    {
+        $data = $this->regionCompareData($code);
+        if (isset($data['error'])) {
+            http_response_code($data['code'] ?? 400);
+            header('Content-Type: text/plain; charset=utf-8');
+            echo $data['error'];
+            return;
+        }
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="compare_' . strtolower($code) . '.csv"');
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+        fputcsv($out, ['serial', 'title', 'cadence_sec', 'formats', 'n', 'completeness_pct',
+            'gaps', 'gap_points', 'max_gap_sec', 'mean1', 'std1', 'min1', 'max1',
+            'mean2', 'std2', 'min2', 'max2', 'out1', 'out2', 'last_data_utc'], ';');
+        foreach ($data['rows'] as $r) {
+            fputcsv($out, [$r['serial'], $r['title'], $r['cadence'], implode('+', $r['formats']),
+                $r['n'], $r['completeness'], $r['gaps'], $r['gap_points'], $r['max_gap_sec'],
+                $r['mean1'], $r['std1'], $r['min1'], $r['max1'],
+                $r['mean2'], $r['std2'], $r['min2'], $r['max2'],
+                $r['out1'], $r['out2'],
+                $r['last'] !== null ? gmdate('Y-m-d H:i:s', $r['last']) : ''], ';');
+        }
+        fclose($out);
+    }
+
+    /**
+     * Окно сравнения: по умолчанию последние 30 дней покрытия региона
+     * (от последних данных региона, а не от сегодня — видны замороженные парки).
+     * Строка на станцию — один проход по сырым точкам (кэш на час).
+     */
+    private function regionCompareData(string $code): array
+    {
+        $code = strtolower($code);
+        $rows = array_filter($this->stations->findAll(),
+            fn($r) => ($r['region_code'] ?: 'unknown') === $code);
+        if (!$rows) {
+            return ['error' => 'регион не найден', 'code' => 404];
+        }
+        $floor = 0;
+        $anchor = 0;
+        $now = time();
+        foreach ($rows as $r) {
+            foreach ($this->stations->filesOf((int)$r['id']) as $f) {
+                if ($f['ts_from'] !== null) {
+                    $floor = $floor === 0 ? (int)$f['ts_from'] : min($floor, (int)$f['ts_from']);
+                }
+                // файлы с будущее-временными границами (сбитые часы станции)
+                // не должны уводить окно сравнения в пустоту
+                if ($f['ts_to'] !== null && (int)$f['ts_to'] <= $now) {
+                    $anchor = max($anchor, (int)$f['ts_to']);
+                }
+            }
+        }
+        if ($anchor <= 0) {
+            return ['error' => 'в регионе ещё нет перечитанных файлов данных — дождитесь синхронизации'];
+        }
+        $from = $anchor - 30 * 86400;
+        $to = $anchor;
+        $fs = (string)($_GET['from'] ?? '');
+        $ts = (string)($_GET['to'] ?? '');
+        if ($fs !== '') {
+            $from = strtotime($fs . ' 00:00:00 UTC');
+        }
+        if ($ts !== '') {
+            $to = strtotime($ts . ' 23:59:59 UTC');
+        }
+        if ($from === false || $to === false || $to < $from) {
+            return ['error' => 'некорректное окно сравнения (from/to)'];
+        }
+        if ($to - $from > 92 * 86400) {
+            return ['error' => 'окно сравнения — не больше 92 дней'];
+        }
+        $svc = new AnalyticsService($this->cacheDir);
+        $out = [];
+        foreach ($rows as $r) {
+            $sid = (int)$r['id'];
+            $files = $this->stations->filesOf($sid, $from, $to);
+            $fmts = [];
+            foreach ($files as $f) {
+                $fmts[strtolower((string)$f['format'])] = true;
+            }
+            $cadence = $files
+                ? ((int)$files[0]['cadence'] ?: ParserFactory::for(strtolower((string)$files[0]['format']))['cadence'])
+                : 10;
+            $svc->setCadence($cadence);
+            $m = $svc->compareStation($files, $from, $to);
+            $m['serial'] = $r['serial'];
+            $m['title'] = $this->cfg['serial_titles'][$r['serial']] ?? ('Станция ' . $r['serial']);
+            $m['cadence'] = $cadence;
+            $m['formats'] = array_keys($fmts);
+            $out[] = $m;
+        }
+        usort($out, fn($a, $b) => strcasecmp($a['title'], $b['title']));
+        return [
+            'window' => ['from' => gmdate('Y-m-d H:i:s', $from), 'to' => gmdate('Y-m-d H:i:s', $to)],
+            'anchor' => gmdate('Y-m-d H:i:s', $anchor),
+            'rows' => $out,
+        ];
     }
 
     /** Данные для блока качества: история телеметрии + число файлов. */

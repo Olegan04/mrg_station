@@ -5,6 +5,7 @@ namespace App\Service\Analytics;
 use App\Service\Analytics\Fft;
 use App\Service\GapDetector;
 use App\Service\Parser\ParserFactory;
+use App\Service\RegionSummary;
 
 /**
  * Аналитика по данным станции (этап 3). Считается на лету по сырым .gr2,
@@ -102,6 +103,81 @@ class AnalyticsService
                 $cb($rec['ts'], $rec['ch1'], $rec['ch2']);
             }
         }
+    }
+
+    // ---------- сравнительная строка станции ----------
+
+    /**
+     * Метрики станции за окно для сравнения между станциями региона:
+     * полнота (сырые точки / ожидание из покрытия файлов), пропуски,
+     * уровень/разброс каналов, выбросы |z| ≥ 4σ окна.
+     * Два прохода без накопления точек в памяти (окно до 92 дней, gr1 = 1 с).
+     */
+    public function compareStation(array $files, int $from, int $to): array
+    {
+        $key = md5('cmp|' . $from . '|' . $to . '|' . count($files) . '|' .
+            ($files ? end($files)['remote_path'] : ''));
+        $cacheFile = $this->cacheDir . '/' . $key . '.json';
+        if (is_file($cacheFile) && time() - filemtime($cacheFile) < self::CACHE_TTL) {
+            $hit = json_decode((string)file_get_contents($cacheFile), true);
+            if (is_array($hit)) {
+                return $hit;
+            }
+        }
+        $n = 0;
+        $s1 = 0.0; $s2 = 0.0; $q1 = 0.0; $q2 = 0.0;
+        $min1 = PHP_FLOAT_MAX; $max1 = -PHP_FLOAT_MAX;
+        $min2 = PHP_FLOAT_MAX; $max2 = -PHP_FLOAT_MAX;
+        $gaps = 0; $gapPoints = 0; $maxGap = 0;
+        $prev = null; $first = null; $last = null;
+        $this->iterate($files, $from, $to,
+            function (int $ts, $c1, $c2) use (&$n, &$s1, &$s2, &$q1, &$q2,
+                &$min1, &$max1, &$min2, &$max2, &$gaps, &$gapPoints, &$maxGap,
+                &$prev, &$first, &$last) {
+                if ($prev !== null && $ts - $prev > $this->cadence * 2) {
+                    $gaps++;
+                    $gapPoints += intdiv($ts - $prev, $this->cadence) - 1;
+                    $maxGap = max($maxGap, $ts - $prev);
+                }
+                $prev = $ts;
+                $first = $first ?? $ts;
+                $last = $ts;
+                $n++;
+                $s1 += $c1; $s2 += $c2;
+                $q1 += $c1 * $c1; $q2 += $c2 * $c2;
+                $min1 = min($min1, $c1); $max1 = max($max1, $c1);
+                $min2 = min($min2, $c2); $max2 = max($max2, $c2);
+            });
+        $out = ['n' => $n, 'completeness' => null,
+                'gaps' => $gaps, 'gap_points' => $gapPoints, 'max_gap_sec' => $maxGap,
+                'first' => $first, 'last' => $last,
+                'mean1' => null, 'std1' => null, 'min1' => null, 'max1' => null,
+                'mean2' => null, 'std2' => null, 'min2' => null, 'max2' => null,
+                'out1' => 0, 'out2' => 0];
+        if ($n > 0) {
+            $m1 = $s1 / $n; $m2 = $s2 / $n;
+            $sd1 = sqrt(max(0.0, $q1 / $n - $m1 * $m1));
+            $sd2 = sqrt(max(0.0, $q2 / $n - $m2 * $m2));
+            $exp = RegionSummary::expectedPoints($files, $from, $to, $this->cadence);
+            $out['completeness'] = $exp > 0 ? round(min(100, $n * 100 / $exp), 1) : null;
+            $out['mean1'] = round($m1, 2); $out['std1'] = round($sd1, 2);
+            $out['min1'] = $min1; $out['max1'] = $max1;
+            $out['mean2'] = round($m2, 2); $out['std2'] = round($sd2, 2);
+            $out['min2'] = $min2; $out['max2'] = $max2;
+            if ($sd1 > 0 || $sd2 > 0) {
+                $this->iterate($files, $from, $to,
+                    function (int $ts, $c1, $c2) use (&$out, $m1, $m2, $sd1, $sd2) {
+                        if ($sd1 > 0 && abs($c1 - $m1) >= 4 * $sd1) {
+                            $out['out1']++;
+                        }
+                        if ($sd2 > 0 && abs($c2 - $m2) >= 4 * $sd2) {
+                            $out['out2']++;
+                        }
+                    });
+            }
+        }
+        @file_put_contents($cacheFile, json_encode($out, JSON_UNESCAPED_UNICODE));
+        return $out;
     }
 
     // ---------- статистика по окнам ----------

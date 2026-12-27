@@ -110,6 +110,11 @@ a.card:hover { box-shadow: 0 4px 14px rgba(20,40,80,.18); transform: translateY(
 .an-help { margin: -4px 0 12px; }
 .an-help summary { cursor: pointer; font-size: .82rem; color: #1464b4; user-select: none; }
 .an-help .hint { margin: 6px 0 0; }
+.cmp-card { margin-top: 18px; }
+.cmp-card h2 { margin-top: 0; }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: #1464b4; }
+#cmpResult .tbl-wrap { max-height: 480px; overflow: auto; border: 1px solid #e3e8ef; border-radius: 6px; }
 #anResult .tbl-wrap { max-height: 420px; overflow: auto; border: 1px solid #e3e8ef; border-radius: 6px; }
 
 /* --- всплывающее окно --- */

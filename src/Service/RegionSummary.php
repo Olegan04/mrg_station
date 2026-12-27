@@ -97,6 +97,15 @@ class RegionSummary
     }
 
     /**
+     * Ожидаемое число точек в окне из объединения интервалов файлов.
+     * Используется сравнительной аналитикой для точной полноты по сырым точкам.
+     */
+    public static function expectedPoints(array $files, int $from, int $to, int $cadence): int
+    {
+        return self::window($files, $from, $to, $cadence)[0];
+    }
+
+    /**
      * Ожидание и оценка точек в окне [from, to]: ожидание — из объединения
      * интервалов файлов, оценка — пропорционально перекрытию каждого файла.
      * @return array{0:int, 1:float}

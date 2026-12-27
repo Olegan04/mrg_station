@@ -38,12 +38,16 @@ try {
         (new StationController($stations, $stationsCfg))->home();
     } elseif (preg_match('#^/region/([a-z0-9\-]+)$#i', $route, $m)) {
         (new StationController($stations, $stationsCfg))->region(strtolower($m[1]));
+    } elseif (preg_match('#^/region/([a-z0-9\-]+)/compare\.json$#i', $route, $m)) {
+        (new ApiController($stations, __DIR__ . '/../var/cache/analytics', $stationsCfg))->regionCompare(strtolower($m[1]));
+    } elseif (preg_match('#^/region/([a-z0-9\-]+)/compare\.csv$#i', $route, $m)) {
+        (new ApiController($stations, __DIR__ . '/../var/cache/analytics', $stationsCfg))->regionCompareCsv(strtolower($m[1]));
     } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})$#i', $route, $m)) {
         (new StationController($stations, $stationsCfg))->station(strtoupper($m[1]));
     } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})/analytics\.json$#i', $route, $m)) {
-        (new ApiController($stations))->analytics(strtoupper($m[1]));
+        (new ApiController($stations, __DIR__ . '/../var/cache/analytics', $stationsCfg))->analytics(strtoupper($m[1]));
     } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})/analytics\.csv$#i', $route, $m)) {
-        (new ApiController($stations))->analyticsCsv(strtoupper($m[1]));
+        (new ApiController($stations, __DIR__ . '/../var/cache/analytics', $stationsCfg))->analyticsCsv(strtoupper($m[1]));
     } elseif (preg_match('#^/station/([0-9A-Fa-f]{16})/export$#i', $route, $m)) {
         (new ExportController($stations))->export(strtoupper($m[1]));
     } else {
